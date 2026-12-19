@@ -328,7 +328,7 @@ class ApiClient implements ApiClientInterface
                 $error = is_array($error) ? $error : [];
                 if (!self::isQuietError($status, $error) && !($quietNotFound && $status === 404)) {
                     $this->logger->warning(
-                        sprintf('Leggerio: %s %s returned HTTP %d', $method, $url, $status),
+                        sprintf('Leggerio: %s %s returned HTTP %d', $method, LogUrl::strip($url), $status),
                         ['body' => mb_substr($raw, 0, 500)]
                     );
                 }
@@ -349,7 +349,7 @@ class ApiClient implements ApiClientInterface
             return ApiResult::ok($status, $data);
         } catch (\Throwable $e) {
             $this->logger->error(
-                sprintf('Leggerio: %s %s failed: %s', $method, $url, $e->getMessage()),
+                sprintf('Leggerio: %s %s failed: %s', $method, LogUrl::strip($url), $e->getMessage()),
                 ['exception' => $e]
             );
 

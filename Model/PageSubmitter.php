@@ -307,13 +307,13 @@ class PageSubmitter
             // Without the query: it may carry personal data (e-mail addresses in campaign links, search terms).
             $this->logger->info(sprintf(
                 'Leggerio: %s is not a canonical storefront URL (%s), removed from the page list.',
-                explode('?', $page->url, 2)[0],
+                LogUrl::strip($page->url),
                 $outcome
             ));
         } catch (\Throwable $e) {
             $this->logger->warning(sprintf(
                 'Leggerio: cannot remove %s (%s): %s',
-                explode('?', $page->url, 2)[0],
+                LogUrl::strip($page->url),
                 $outcome,
                 $e->getMessage()
             ));
@@ -350,7 +350,7 @@ class PageSubmitter
         }
         $this->logger->debug(sprintf(
             'Leggerio: %s not recorded: its path already has %d entries with a query.',
-            $url,
+            LogUrl::strip($url),
             $variants
         ));
 
@@ -405,7 +405,7 @@ class PageSubmitter
         $this->logger->debug(sprintf(
             'Leggerio: %s not sent: page cache hit without cache tags and none stored; it is sent on the next'
             . ' render.',
-            $page->url
+            LogUrl::strip($page->url)
         ));
 
         return true;
@@ -551,7 +551,7 @@ class PageSubmitter
                 $this->logger->debug(sprintf(
                     'Leggerio: %s not sent: the page was invalidated after this render was decided; the next render'
                     . ' sends fresh HTML.',
-                    $page->url
+                    LogUrl::strip($page->url)
                 ));
 
                 return ApiResult::failure(self::OUTCOME_OUTDATED_RENDER);
@@ -577,7 +577,7 @@ class PageSubmitter
                         'Leggerio: the service computed sourceHash %s for %s, the module %s; results would never'
                         . ' match, the page is marked failed.',
                         $returned,
-                        $page->url,
+                        LogUrl::strip($page->url),
                         $hash
                     ));
                     $this->pageRepository->markFailed($page->ref, $this->clock->now(), $hash);
@@ -659,7 +659,9 @@ class PageSubmitter
         try {
             $this->copyStore->deleteByRefs([$page->ref]);
         } catch (\Throwable $e) {
-            $this->logger->warning('Leggerio: cannot drop the copies of ' . $page->url . ': ' . $e->getMessage());
+            $this->logger->warning(
+                'Leggerio: cannot drop the copies of ' . LogUrl::strip($page->url) . ': ' . $e->getMessage()
+            );
         }
     }
 

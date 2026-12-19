@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace DuoLabs\LeggerioConnector\Model\Verify;
 
+use DuoLabs\LeggerioConnector\Model\ClientHasher;
 use DuoLabs\LeggerioConnector\Model\Clock;
 use Magento\Framework\App\ResourceConnection;
 
@@ -23,7 +24,8 @@ use Magento\Framework\App\ResourceConnection;
  * address cannot use up the whole minute for everyone. Any error (no table, database down) means "refuse": the route
  * never signs when the limit cannot be checked; check() reports it as ERROR (the route answers the uniform 404),
  * distinct from LIMITED (the route answers 429 with Retry-After). Rows of past windows are removed by the first request
- * of each new window.
+ * of each new window and, on a quiet shop where no request comes, by the cron greenlight_pages_clean (purgeOld()).
+ * A client's row holds a keyed hash of its address (ClientHasher), never the address.
  */
 class RateLimiter
 {
@@ -36,10 +38,12 @@ class RateLimiter
     /**
      * @param ResourceConnection $resource
      * @param Clock $clock
+     * @param ClientHasher $clientHasher
      */
     public function __construct(
         private readonly ResourceConnection $resource,
-        private readonly Clock $clock
+        private readonly Clock $clock,
+        private readonly ClientHasher $clientHasher
     ) {
     }
 
@@ -68,7 +72,7 @@ class RateLimiter
             $now = $this->clock->now();
             $window = intdiv($now, self::WINDOW) * self::WINDOW;
             $retryAfter = $window + self::WINDOW - $now;
-            if ($this->hit(self::ipScope($clientKey), $window) > self::PER_IP) {
+            if ($this->hit($this->ipScope($clientKey), $window) > self::PER_IP) {
                 return RateDecision::limited($retryAfter);
             }
             $total = $this->hit(self::SCOPE_TOTAL, $window);
@@ -84,15 +88,27 @@ class RateLimiter
     }
 
     /**
-     * Counter key of a client (SHA-256: the table holds no addresses).
+     * Counter key of a client (keyed hash, ClientHasher: the table holds no addresses).
      *
      * @param string $clientKey
      * @return string
      */
-    public static function ipScope( // phpcs:ignore Magento2.Functions.StaticFunction -- pure helper
-        string $clientKey
-    ): string {
-        return 'ip:' . hash('sha256', strtolower(trim($clientKey)));
+    public function ipScope(string $clientKey): string
+    {
+        return 'ip:' . $this->clientHasher->hash($clientKey);
+    }
+
+    /**
+     * Remove the rows of past windows (cron greenlight_pages_clean): without a request in a new window the last
+     * window's rows would otherwise stay.
+     *
+     * @return int Rows removed
+     */
+    public function purgeOld(): int
+    {
+        $window = intdiv($this->clock->now(), self::WINDOW) * self::WINDOW;
+
+        return (int)$this->resource->getConnection()->delete($this->table(), ['window_start < ?' => $window]);
     }
 
     /**

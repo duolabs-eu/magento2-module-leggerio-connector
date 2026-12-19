@@ -432,7 +432,7 @@ class ResultsPuller
             if (isset($item['error'])) {
                 $this->logger->info(sprintf(
                     'Leggerio: optimization of %s failed: %s %s',
-                    $row['url'],
+                    LogUrl::strip($row['url']),
                     is_string($item['error']) ? $item['error'] : 'error',
                     is_string($item['message'] ?? null) ? $item['message'] : ''
                 ));

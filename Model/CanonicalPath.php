@@ -30,7 +30,7 @@ use Psr\Log\LoggerInterface;
  *      Magento's rewrite router carries that request path as the alias "rewrite_request_path", taken from the
  *      url_rewrite row, so the comparison costs nothing; a page cache hit is never routed, and a routed request
  *      without the alias is checked with one lookup (UrlFinderInterface, the router's own); or
- *    - in the configured list of paths without a rewrite (Config::getPaths(): search results, contact form).
+ *    - in the configured list of paths without a rewrite (Config::getPaths(): by default the contact form).
  * Everything is compared byte for byte (case, encoding, trailing slash), so a variant Magento would also answer never
  * matches; only a request path with non-ASCII characters is also accepted in the percent-encoded form a browser sends
  * (isSpellingOf()). A rejected request gets the page as rendered and creates nothing (PageSubmitter: path-ignored).

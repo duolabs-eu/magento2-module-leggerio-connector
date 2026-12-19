@@ -24,9 +24,9 @@ use Psr\Log\LoggerInterface;
  *    campaign URL); the warm-up of its clean URL answers with another ref and marks the row not warmable
  *    (Warmer::apply()). Such rows are new pages and count against the limit (3).
  * 2. Query allow-list: every distinct query string is its own page cache entry and URL. Only a URL whose remaining
- *    query consists of significant parameters (Config::getQueryParams(): pagination, sorting, search, layered
- *    navigation filters) is recorded and submitted; with any other parameter (?x=1) the visitor gets the original
- *    page and nothing is stored. Names are compared exactly as they stand in the URL: the only
+ *    query consists of significant parameters (Config::getQueryParams(): pagination, sorting, layered navigation
+ *    filters; search only when the shop lists q) is recorded and submitted; with any other parameter (?x=1) the
+ *    visitor gets the original page and nothing is stored. Names are compared exactly as they stand in the URL: the only
  *    normalisation is a trailing "[]" (color[]=4 is "color"); P=2, %70=2 (encoded "p"), color[x]=4 and
  *    color%5B%5D=4 are not significant. The values of allowed parameters are free; the number of query variants
  *    per path is capped instead (Config::getVariantsPerPath(), PageSubmitter: variant-limit).
@@ -35,7 +35,8 @@ use Psr\Log\LoggerInterface;
  *    concurrent requests never read the same count; the counter is only touched when a page never seen before is
  *    about to be recorded. Pages already known and the module's own warm-up requests are never limited
  *    (PageSubmitter::handle()).
- * 4. Per-client share: of that budget one visitor (ClientAddress: IP address, IPv6 per /64) may use at
+ * 4. Per-client share: of that budget one visitor (ClientAddress: IP address, IPv6 per /64; its row holds only a
+ *    keyed hash of it, ClientHasher) may use at
  *    most Config::getNewPagesPerClient() per store view and minute, so one client cannot use up the store's budget
  *    and keep every other visitor's new pages out. Checked before the store's count: a refused client does not
  *    use up the store's budget. Not counted when the address is unknown, nor while the store's budget of the
@@ -89,6 +90,7 @@ class NewPageGuard
      * @param LoggerInterface $logger
      * @param Identifier $identifier Magento's page cache identifier: only its marketing parameter list is used
      * @param ClientAddress $clientAddress
+     * @param ClientHasher $clientHasher
      */
     public function __construct(
         private readonly Config $config,
@@ -96,7 +98,8 @@ class NewPageGuard
         private readonly Clock $clock,
         private readonly LoggerInterface $logger,
         private readonly Identifier $identifier,
-        private readonly ClientAddress $clientAddress
+        private readonly ClientAddress $clientAddress,
+        private readonly ClientHasher $clientHasher
     ) {
     }
 
@@ -268,13 +271,15 @@ class NewPageGuard
         if ($perClient > 0 && !($limit > 0 && $this->current($storeBucket, $minute) >= $limit)) {
             $client = $this->clientAddress->key();
             if ($client !== null) {
-                $bucket = self::CLIENT_BUCKET_PREFIX . (int)$storeId . ':' . sha1($client);
+                // Keyed hash (no address in the table), 40 of its hex characters: the bucket column holds 64.
+                $hashed = substr($this->clientHasher->hash($client), 0, 40);
+                $bucket = self::CLIENT_BUCKET_PREFIX . (int)$storeId . ':' . $hashed;
                 $count = $this->count($bucket, $minute);
                 if ($count > $perClient) {
                     if ($count === $perClient + 1) {
                         $this->logger->debug(sprintf(
                             'Leggerio: client %s reached %d new pages in one minute for store %d.',
-                            $client,
+                            substr($hashed, 0, 12),
                             $perClient,
                             (int)$storeId
                         ));

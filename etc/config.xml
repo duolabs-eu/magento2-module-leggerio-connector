@@ -23,10 +23,10 @@
                 <copy_lifetime_hours>168</copy_lifetime_hours>
                 <varnish_max_copy_age_hours>20</varnish_max_copy_age_hours>
                 <off_cookies></off_cookies>
-                <query_params>p,product_list_order,product_list_dir,product_list_mode,product_list_limit,q,cat,price,color,size,manufacturer</query_params>
+                <query_params>p,product_list_order,product_list_dir,product_list_mode,product_list_limit,cat,price,color,size,manufacturer</query_params>
                 <new_pages_per_minute>60</new_pages_per_minute>
                 <new_pages_per_client>10</new_pages_per_client>
-                <paths>catalogsearch/result/,contact/</paths>
+                <paths>contact/</paths>
                 <cleanup_days>30</cleanup_days>
                 <cleanup_rows>1000</cleanup_rows>
                 <variants_per_path>30</variants_per_path>

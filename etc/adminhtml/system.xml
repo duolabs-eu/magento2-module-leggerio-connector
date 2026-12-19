@@ -34,8 +34,9 @@
                 <field id="service_url" translate="label comment" type="text" sortOrder="20" showInDefault="1"
                     showInWebsite="0" showInStore="0">
                     <label>Service URL</label>
-                    <comment>The site's service address from the Leggerio panel, e.g. https://gl.example.com. The API is called under /__gl/api.</comment>
+                    <comment>The site's service address from the Leggerio panel, e.g. https://gl.example.com. The API is called under /__gl/api. Only https (http only for localhost and .test hosts).</comment>
                     <validate>validate-url</validate>
+                    <backend_model>DuoLabs\LeggerioConnector\Model\Config\Backend\ServiceUrl</backend_model>
                     <depends>
                         <field id="enabled">1</field>
                     </depends>
@@ -108,7 +109,7 @@
                 <field id="paths" translate="label comment" type="textarea" sortOrder="70" showInDefault="1"
                     showInWebsite="0" showInStore="0" canRestore="1">
                     <label>Pages without URL Rewrite</label>
-                    <comment><![CDATA[Only canonical storefront URLs are recorded and optimized: the home page, the exact URL of a URL rewrite (products, categories, CMS pages) and the paths listed here, relative to the store base URL and compared exactly (case, trailing slash), one per line or comma separated; a trailing * matches every path starting with the rest. Any other spelling (/catalog/category/view/id/5/x/1, other case, %2F, //, ?&&) gets the original page and creates no page entry. Empty: the default list (catalogsearch/result/, contact/).]]></comment>
+                    <comment><![CDATA[Only canonical storefront URLs are recorded and optimized: the home page, the exact URL of a URL rewrite (products, categories, CMS pages) and the paths listed here, relative to the store base URL and compared exactly (case, trailing slash), one per line or comma separated; a trailing * matches every path starting with the rest. Any other spelling (/catalog/category/view/id/5/x/1, other case, %2F, //, ?&&) gets the original page and creates no page entry. Empty: the default list (contact/). Search results are not in it: add catalogsearch/result/ here and q to the query parameters to have them optimized (their URL and HTML carry what the visitor searched for).]]></comment>
                 </field>
                 <field id="cleanup_days" translate="label comment" type="text" sortOrder="80" showInDefault="1"
                     showInWebsite="0" showInStore="0" canRestore="1">

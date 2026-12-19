@@ -81,7 +81,7 @@ class SitemapReader
     {
         $xml = $this->pageFetcher->fetchBody($sitemapUrl);
         if ($xml === null || $xml === '') {
-            $this->logger->warning('Leggerio: cannot read sitemap ' . $sitemapUrl);
+            $this->logger->warning('Leggerio: cannot read sitemap ' . LogUrl::strip($sitemapUrl));
 
             return;
         }

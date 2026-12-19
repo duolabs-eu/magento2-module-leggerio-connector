@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace DuoLabs\LeggerioConnector\Model\Assets;
 
 use DuoLabs\LeggerioConnector\Model\Clock;
+use DuoLabs\LeggerioConnector\Model\LogUrl;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -481,7 +482,11 @@ class AssetLocalizer
         if ($path === null) {
             $this->failedInRun[$url] = true;
             $stats['failed']++;
-            $this->logger->info(sprintf('Leggerio: asset %s stays on the service: %s', $url, $error ?? 'error'));
+            $this->logger->info(sprintf(
+                'Leggerio: asset %s stays on the service: %s',
+                LogUrl::strip($url),
+                $error ?? 'error'
+            ));
 
             return null;
         }

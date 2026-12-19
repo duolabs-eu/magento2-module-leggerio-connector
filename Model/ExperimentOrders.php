@@ -14,11 +14,14 @@ use Magento\Framework\DB\Adapter\AdapterInterface;
  *
  * The table belongs to the connector, not to DuoLabs_LeggerioReports: the group is the connector's cookie, orders must
  * be counted from the first day of the test whether or not the report module is installed, and the report only
- * reads them. Revenue is the order's grand total in base currency and stays in the shop.
+ * reads them. Revenue is the order's grand total in base currency and stays in the shop. Days older than
+ * RETENTION_DAYS (the longest period the split-test report shows) are removed by the cron greenlight_pages_clean.
  */
 class ExperimentOrders
 {
     public const TABLE = 'greenlight_experiment_order';
+    /** Equal to DuoLabs_LeggerioReports' RumSync::RETENTION_DAYS and ExperimentReport::MAX_DAYS (not a dependency). */
+    public const RETENTION_DAYS = 180;
 
     /**
      * @param ResourceConnection $resource
@@ -91,6 +94,19 @@ class ExperimentOrders
         }
 
         return $totals;
+    }
+
+    /**
+     * Remove the days before RETENTION_DAYS ago (UTC).
+     *
+     * @param int $now Unix time
+     * @return int Rows removed
+     */
+    public function purgeOld(int $now): int
+    {
+        $before = gmdate('Y-m-d', $now - self::RETENTION_DAYS * 86400);
+
+        return (int)$this->connection()->delete($this->table(), ['day < ?' => $before]);
     }
 
     /**

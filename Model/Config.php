@@ -76,7 +76,7 @@ class Config
     public const MAX_OFF_COOKIES = 20;
     /** Query parameters that make a distinct page when greenlight/origin/query_params is empty (etc/config.xml). */
     public const DEFAULT_QUERY_PARAMS = [
-        'p', 'product_list_order', 'product_list_dir', 'product_list_mode', 'product_list_limit', 'q',
+        'p', 'product_list_order', 'product_list_dir', 'product_list_mode', 'product_list_limit',
         'cat', 'price', 'color', 'size', 'manufacturer',
     ];
     public const MAX_QUERY_PARAMS = 200;
@@ -85,8 +85,12 @@ class Config
     public const DEFAULT_NEW_PAGES_PER_MINUTE = 60;
     public const MAX_NEW_PAGES_PER_MINUTE = 100000;
     public const DEFAULT_NEW_PAGES_PER_CLIENT = 10;
-    /** Storefront paths without a URL rewrite that are pages of their own (greenlight/origin/paths empty). */
-    public const DEFAULT_PATHS = ['catalogsearch/result/', 'contact/'];
+    /**
+     * Storefront paths without a URL rewrite that are pages of their own (greenlight/origin/paths empty). Search
+     * results (catalogsearch/result/ and the parameter q) are not in the defaults since 0.8.9: their URL and HTML
+     * carry what a visitor typed; a shop adds them in the settings to have them optimized.
+     */
+    public const DEFAULT_PATHS = ['contact/'];
     public const MAX_PATHS = 100;
     /** A path of greenlight/origin/paths: relative to the store base URL, no blanks, optional trailing "*". */
     public const PATH_PATTERN = '#^[A-Za-z0-9_.~\-/]{1,255}\*?$#';
@@ -102,7 +106,7 @@ class Config
     /**
      * Module version reported to the service (keep in sync with composer.json).
      */
-    public const MODULE_VERSION = '0.8.8';
+    public const MODULE_VERSION = '0.8.9';
 
     /**
      * @param ScopeConfigInterface $scopeConfig
@@ -125,18 +129,51 @@ class Config
     }
 
     /**
-     * Service base URL without trailing slash, or empty string if not set / not http(s).
+     * Service base URL without trailing slash, or empty string if not set or not allowed (isAllowedServiceUrl()).
      *
      * @return string
      */
     public function getServiceUrl(): string
     {
         $url = rtrim(trim((string)$this->scopeConfig->getValue(self::XML_PATH_SERVICE_URL)), '/');
-        if ($url === '' || !preg_match('#^https?://[^\s/]+#i', $url)) {
-            return '';
+
+        return self::isAllowedServiceUrl($url) ? $url : '';
+    }
+
+    /**
+     * Whether a service URL may be used: https, or http only for a local host (localhost, 127.0.0.1, [::1],
+     * *.localhost, *.test: development and the stand). The API key and the page HTML are sent there, so a plain http
+     * address on the network is refused (the saved value is checked by Config\Backend\ServiceUrl too).
+     *
+     * @param string $url
+     * @return bool
+     */
+    public static function isAllowedServiceUrl( // phpcs:ignore Magento2.Functions.StaticFunction -- pure helper
+        string $url
+    ): bool {
+        // No spaces, control characters or backslashes (some clients read "\" as "/": http://evil\@localhost).
+        if ($url === '' || preg_match('/[\s\\\\\x00-\x1f\x7f]/', $url)) {
+            return false;
+        }
+        // phpcs:ignore Magento2.Functions.DiscouragedFunction -- string parsing only
+        $parts = parse_url($url);
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+            return false;
+        }
+        $scheme = strtolower($parts['scheme']);
+        $host = strtolower($parts['host']);
+        if (!preg_match('/^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)$/', $host)) {
+            return false;
+        }
+        if ($scheme === 'https') {
+            return true;
+        }
+        if ($scheme !== 'http' || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
         }
 
-        return $url;
+        return in_array($host, ['localhost', '127.0.0.1', '[::1]'], true)
+            || str_ends_with($host, '.localhost') || str_ends_with($host, '.test');
     }
 
     /**

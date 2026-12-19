@@ -28,7 +28,11 @@ namespace DuoLabs\LeggerioConnector\Model;
  *       h = +a.glHoldout || 0, m = +a.glSample || 100,
  *       c = D.cookie.match(/(?:^|; )gl_exp=([oh])(?:;|$)/), g = c ? c[1] : null,
  *       f = 0, x, l = 0, v = 0, q = 0, b = 0, e = 0, i = null, t = 0, S;
- *     if (h > 0 && !g) { g = M() < h ? "h" : "o"; D.cookie = "gl_exp=" + g + ";max-age=2592000;path=/;SameSite=Lax"; }
+ *     if (h > 0 && !g) {
+ *       g = M() < h ? "h" : "o";
+ *       D.cookie = "gl_exp=" + g + ";max-age=2592000;path=/;SameSite=Lax"
+ *         + (location.protocol == "https:" ? ";Secure" : "");
+ *     }
  *     if (!h) g = null;
  *     if (!P || !n.sendBeacon) return;
  *     try {
@@ -84,7 +88,7 @@ class RumScript
 
     // phpcs:disable Generic.Files.LineLength -- minified script: the CSP hash covers every byte, no line breaks
     public const SOURCE = <<<'JS'
-(()=>{var n=document.currentScript.dataset,k=0,G=()=>{var r=document,f=navigator,o=window.PerformanceObserver,s=Math.round,u=()=>Math.random()*100,d=+n.glHoldout||0,g=+n.glSample||100,m=r.cookie.match(/(?:^|; )gl_exp=([oh])(?:;|$)/),a=m?m[1]:null,v=0,e,c=0,h=0,l=0,p=0,y=0,i=null,S=0,b;if(d>0&&!a&&(a=u()<d?"h":"o",r.cookie="gl_exp="+a+";max-age=2592000;path=/;SameSite=Lax"),d||(a=null),!(!o||!f.sendBeacon)){try{e=sessionStorage.getItem("gl_rum"),e==null&&(v=1,e=u()<g?"1":"0",sessionStorage.setItem("gl_rum",e))}catch(t){e=u()<g?"1":"0"}if(e=="1"){b=o.supportedEntryTypes||[],[["largest-contentful-paint",t=>{c=t.startTime}],["layout-shift",t=>{t.hadRecentInput||(p&&t.startTime-y<1e3&&t.startTime-p<5e3?l+=t.value:(l=t.value,p=t.startTime),y=t.startTime,l>h&&(h=l))}],["event",t=>{t.interactionId&&(i==null||t.duration>i)&&(i=t.duration)}]].forEach(([t,w])=>{try{new o(T=>T.getEntries().forEach(w)).observe({type:t,buffered:!0,durationThreshold:40})}catch(T){}});var x=()=>{if(!S){S=1;var t=performance.getEntriesByType("navigation")[0];f.sendBeacon(n.glEndpoint,new Blob([JSON.stringify({v:1,h:location.hostname,t:n.glType||"other",d:innerWidth<768?"mobile":"desktop",r:n.glRum,g:a,s:v,lcp:c?s(c):null,inp:i==null?null:s(i),cls:b.indexOf("layout-shift")<0?null:+h.toFixed(4),ttfb:t?s(Math.max(0,t.responseStart-(t.activationStart||0))):null})],{type:"text/plain"}))}};addEventListener("visibilitychange",()=>{r.visibilityState=="hidden"&&x()}),addEventListener("pagehide",x)}}};n.glWait&&!(window.leggerioConsent||{}).analytics?addEventListener("leggerio:consent",t=>{k||!(t.detail||{}).analytics||(k=1,G())}):G()})();
+(()=>{var n=document.currentScript.dataset,k=0,G=()=>{var r=document,f=navigator,o=window.PerformanceObserver,s=Math.round,u=()=>Math.random()*100,d=+n.glHoldout||0,g=+n.glSample||100,m=r.cookie.match(/(?:^|; )gl_exp=([oh])(?:;|$)/),a=m?m[1]:null,v=0,e,c=0,h=0,l=0,p=0,y=0,i=null,S=0,b;if(d>0&&!a&&(a=u()<d?"h":"o",r.cookie="gl_exp="+a+";max-age=2592000;path=/;SameSite=Lax"+(location.protocol=="https:"?";Secure":"")),d||(a=null),!(!o||!f.sendBeacon)){try{e=sessionStorage.getItem("gl_rum"),e==null&&(v=1,e=u()<g?"1":"0",sessionStorage.setItem("gl_rum",e))}catch(t){e=u()<g?"1":"0"}if(e=="1"){b=o.supportedEntryTypes||[],[["largest-contentful-paint",t=>{c=t.startTime}],["layout-shift",t=>{t.hadRecentInput||(p&&t.startTime-y<1e3&&t.startTime-p<5e3?l+=t.value:(l=t.value,p=t.startTime),y=t.startTime,l>h&&(h=l))}],["event",t=>{t.interactionId&&(i==null||t.duration>i)&&(i=t.duration)}]].forEach(([t,w])=>{try{new o(T=>T.getEntries().forEach(w)).observe({type:t,buffered:!0,durationThreshold:40})}catch(T){}});var x=()=>{if(!S){S=1;var t=performance.getEntriesByType("navigation")[0];f.sendBeacon(n.glEndpoint,new Blob([JSON.stringify({v:1,h:location.hostname,t:n.glType||"other",d:innerWidth<768?"mobile":"desktop",r:n.glRum,g:a,s:v,lcp:c?s(c):null,inp:i==null?null:s(i),cls:b.indexOf("layout-shift")<0?null:+h.toFixed(4),ttfb:t?s(Math.max(0,t.responseStart-(t.activationStart||0))):null})],{type:"text/plain"}))}};addEventListener("visibilitychange",()=>{r.visibilityState=="hidden"&&x()}),addEventListener("pagehide",x)}}};n.glWait&&!(window.leggerioConsent||{}).analytics?addEventListener("leggerio:consent",t=>{k||!(t.detail||{}).analytics||(k=1,G())}):G()})();
 JS;
     // phpcs:enable Generic.Files.LineLength
 

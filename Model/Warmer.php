@@ -266,12 +266,12 @@ class Warmer
             $this->foreignHost++;
             $this->logger->info(sprintf(
                 'Leggerio: %s is not on a host of a store view, removed from the page list.',
-                $row['url']
+                LogUrl::strip($row['url'])
             ));
         } catch (\Throwable $e) {
             $this->logger->warning(sprintf(
                 'Leggerio: cannot remove %s (not on a host of a store view): %s',
-                $row['url'],
+                LogUrl::strip($row['url']),
                 $e->getMessage()
             ));
         }
@@ -293,7 +293,7 @@ class Warmer
         if ($status === 0 || $status >= 500) {
             $this->logger->warning(sprintf(
                 'Leggerio: warm-up request to %s failed: %s',
-                $row['url'],
+                LogUrl::strip($row['url']),
                 $response['error'] ?? 'HTTP ' . $status
             ));
             $this->pageRepository->touch($ref);
@@ -311,7 +311,10 @@ class Warmer
             // Not a page (any more): an AJAX answer or robots.txt registered by module 0.2, a page that became
             // private. Nothing to warm and nothing to report as failed; a real page registers itself again.
             $this->logger->info(
-                sprintf('Leggerio: %s is not a cacheable page, removed from the page list.', $row['url'])
+                sprintf(
+                    'Leggerio: %s is not a cacheable page, removed from the page list.',
+                    LogUrl::strip($row['url'])
+                )
             );
             $this->pageRepository->delete($ref);
 
@@ -323,7 +326,7 @@ class Warmer
             // off).
             $this->logger->info(sprintf(
                 'Leggerio: %s answers HTTP %d; the page is marked gone and checked again later.',
-                $row['url'],
+                LogUrl::strip($row['url']),
                 $status
             ));
             $this->pageRepository->markGoneAtGeneration($ref, $this->clock->now(), (int)($row['generation'] ?? 0));
@@ -334,7 +337,7 @@ class Warmer
             // Without this line a page turns "failed" with no trace of why (seen with 0.3.2).
             $this->logger->warning(sprintf(
                 'Leggerio: warm-up of %s gave no copy (%s); the page is marked failed.',
-                $row['url'],
+                LogUrl::strip($row['url']),
                 $status !== 200 ? 'HTTP ' . $status : (string)$submit
             ));
             // Guarded: an invalidation during the request (generation raised) keeps the row stale.
@@ -349,7 +352,7 @@ class Warmer
             // submitted.
             $this->logger->info(sprintf(
                 'Leggerio: %s has a query parameter that is not significant, removed from the page list.',
-                $row['url']
+                LogUrl::strip($row['url'])
             ));
             $this->pageRepository->delete($ref);
 
@@ -368,7 +371,7 @@ class Warmer
             $this->logger->info(sprintf(
                 'Leggerio: %s is not a canonical storefront URL (no URL rewrite, home page or listed path), removed'
                 . ' from the page list.',
-                $row['url']
+                LogUrl::strip($row['url'])
             ));
             $this->pageRepository->delete($ref);
 
@@ -440,7 +443,7 @@ class Warmer
         if ($this->varnishPurger->purgePages([$ref]) !== []) {
             $this->logger->info(sprintf(
                 'Leggerio: %s needs a new copy but was answered from Varnish; purged it there.',
-                $row['url']
+                LogUrl::strip($row['url'])
             ));
         }
         if ($misses >= self::NO_FEEDBACK_MAX) {
@@ -448,7 +451,7 @@ class Warmer
                 $this->logger->notice(sprintf(
                     'Leggerio: %s gave no feedback to %d warm-ups in a row (answered by a cache in front of Magento,'
                     . ' or not sent); the warm-up leaves it until the page is sent again.',
-                    explode('?', (string)$row['url'], 2)[0],
+                    LogUrl::strip($row['url']),
                     $misses
                 ));
             }
