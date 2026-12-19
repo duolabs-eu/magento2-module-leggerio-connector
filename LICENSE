@@ -1,0 +1,82 @@
+This is the licence published at https://leggerio.com/extension-license
+
+EXTENSION LICENSE
+
+Version 1.1, effective 17 December 2026.
+
+This licence applies to the Magento 2 extensions published by Duo Labs for the Leggerio service, including DuoLabs_Base, DuoLabs_LeggerioConnector and DuoLabs_LeggerioReports (together, the “Extension”), however you obtained them: from the Adobe Commerce Marketplace, from our Composer repository or from us directly. “We” and “us” mean „Дуо Лабс“ ЕООД (Duo Labs EOOD), a single-member limited liability company registered in the Bulgarian Commercial Register under UIC 209062707, with its registered office at 39 Georgi Kitov Street, Apartment 10, Primorski District, Varna 9000, Bulgaria. “You” means the business that installs or uses the Extension.
+
+By installing or using the Extension you accept this licence. If you do not accept it, do not install the Extension, or remove it.
+
+1. The Extension is free; the service is paid
+
+1.1. The Extension itself is free of charge.
+
+1.2. The Extension connects your shop to the Leggerio service. Most of its features work only with an active, paid Leggerio subscription. The subscription is a separate contract governed by the Leggerio Terms of Service, which are shown to you and which you accept when you subscribe. Plans and prices are shown before you subscribe.
+
+2. What you may do
+
+2.1. We grant you a non-exclusive, non-transferable, worldwide and royalty-free licence to install and use the Extension on any number of Magento 2 or Adobe Commerce installations that you own or operate, including staging and development copies.
+
+2.2. You may change the Extension’s source code for your own installations. We do not support changed code, and changes may be overwritten by updates.
+
+2.3. An agency or developer may install and configure the Extension for its clients on their behalf. Each client is then the licensee.
+
+3. What you may not do
+
+You may not:
+
+- sell, rent, sublicense or redistribute the Extension, changed or unchanged, alone or as part of another product, without our written permission;
+- remove or change copyright or licence notices in the Extension;
+- use the Extension, or code derived from it, to build or run a service that competes with Leggerio;
+- bypass or interfere with the Extension’s connection to the Leggerio service, its plan limits or its security checks.
+
+4. Ownership
+
+The Extension is licensed, not sold. All rights in the Extension and its documentation stay with us or our licensors. This licence gives you no rights in our names, logos or trademarks.
+
+5. Third-party components
+
+The Extension depends on Magento 2 / Adobe Commerce and may contain open-source components. Each of those is governed by its own licence, which this licence does not change.
+
+6. Data the Extension sends
+
+6.1. When you connect the Extension to a Leggerio account, it exchanges data with the Leggerio service: your shop’s address and settings, the addresses and HTML of public pages to be optimised, the Extension and Magento versions and, if you switch it on, anonymous speed measurements from visitors’ browsers. The user guide supplied with the Extension lists this in detail.
+
+6.2. Without a connected account, the Extension only downloads update notices about our own extensions from our server. It sends a feature request, with your shop’s Magento version and edition, only when an administrator fills in and submits that form.
+
+6.3. We process this data as described in the Privacy Policy and, where we act on your behalf, under our Data Processing Agreement, which we send on request at info@duolabs.eu.
+
+7. Updates and support
+
+We may publish updates, but we are not obliged to. Support for the Extension is part of the Leggerio subscription and is described in the Terms of Service.
+
+8. No warranty
+
+As the Extension is free, it is provided “as is” and “as available”, without any warranty, express or implied, including fitness for a particular purpose, to the extent the law allows. Install it on a staging copy and back up your shop before installing it or an update in production. Warranties and service levels for the paid service are set out only in the Terms of Service.
+
+9. Liability
+
+9.1. Nothing in this licence limits liability for intent, gross negligence, death or personal injury, or any other liability that cannot be limited by law.
+
+9.2. Subject to 9.1, we are not liable for lost profit, lost revenue, lost data or indirect loss arising from the Extension, and our total liability under this licence is limited to EUR 100.
+
+9.3. Liability in connection with the paid service is governed by the Terms of Service.
+
+10. End of the licence
+
+10.1. You may end this licence at any time by uninstalling the Extension.
+
+10.2. The licence ends automatically if you breach it. You must then uninstall the Extension and delete all copies.
+
+10.3. Sections 3, 4, 8, 9 and 11 survive the end of the licence.
+
+11. Changes and governing law
+
+11.1. We may change this licence. The version published on this page when you install or update the Extension applies to that version.
+
+11.2. This licence is governed by the laws of the Republic of Bulgaria. The competent courts in Varna, Bulgaria, have jurisdiction over disputes arising from it. Mandatory rights under applicable law are not affected.
+
+12. Contact
+
+Questions about this licence: info@duolabs.eu.

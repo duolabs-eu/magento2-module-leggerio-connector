@@ -1,0 +1,106 @@
+<?php
+/**
+ * DuoLabs_LeggerioConnector
+ */
+declare(strict_types=1);
+
+namespace DuoLabs\LeggerioConnector\Model;
+
+use DuoLabs\LeggerioConnector\Api\ApiClientInterface;
+use DuoLabs\LeggerioConnector\Model\Assets\AssetStats;
+use DuoLabs\LeggerioConnector\Model\Licence\LicenceState;
+
+/**
+ * Builds and sends the module summary (POST /__gl/api/progress). Since 0.3.0 the service answers 200 with
+ * {"lease": …} (204 is still accepted); the lease is taken in by the API client. Since 0.3.1 it also reports the
+ * stored copies: {"copies": {fresh, stale, expired, bytes}} (an older service ignores the field).
+ */
+class ProgressReporter
+{
+    /**
+     * @param PageRepository $pageRepository
+     * @param WarmupState $warmupState
+     * @param Diagnostics $diagnostics
+     * @param ApiClientInterface $apiClient
+     * @param LicenceState $licenceState
+     * @param AssetStats $assetStats
+     * @param CopyStore $copyStore
+     */
+    public function __construct(
+        private readonly PageRepository $pageRepository,
+        private readonly WarmupState $warmupState,
+        private readonly Diagnostics $diagnostics,
+        private readonly ApiClientInterface $apiClient,
+        private readonly LicenceState $licenceState,
+        private readonly AssetStats $assetStats,
+        private readonly CopyStore $copyStore
+    ) {
+    }
+
+    /**
+     * Build the progress report: page states, warm-up, cache, module version, licence, assets and copies.
+     *
+     * @return array{
+     *     pages: array<string, int>,
+     *     warmup: array{active: bool, startedAt: string|null, total: int, done: int},
+     *     cache: array{application: string, deviceSplit: bool},
+     *     module: string,
+     *     licence: array{active: bool, until: string|null},
+     *     assets: array{files: int, bytes: int, failedLast: int},
+     *     copies: array{fresh: int, stale: int, expired: int, bytes: int}
+     * }
+     */
+    public function build(): array
+    {
+        return [
+            'pages' => $this->pageRepository->countByState(),
+            'warmup' => $this->warmupState->get(),
+            'cache' => [
+                'application' => $this->diagnostics->getApplication(),
+                'deviceSplit' => $this->diagnostics->getDeviceSplit() === true,
+            ],
+            'module' => Config::MODULE_VERSION,
+            'licence' => $this->licenceState->summary(),
+            'assets' => $this->assetStats->summary(),
+            'copies' => $this->copies(),
+        ];
+    }
+
+    /**
+     * Copy counts for the progress report (zeros when the table cannot be read).
+     *
+     * @return array{fresh: int, stale: int, expired: int, bytes: int}
+     */
+    private function copies(): array
+    {
+        try {
+            $stats = $this->copyStore->stats();
+        } catch (\Throwable) {
+            // Table missing (module files updated, setup:upgrade not run yet): the report must still go out.
+            return ['fresh' => 0, 'stale' => 0, 'expired' => 0, 'bytes' => 0];
+        }
+
+        return [
+            'fresh' => $stats['fresh'],
+            'stale' => $stats['stale'],
+            'expired' => $stats['expired'],
+            'bytes' => $stats['bytes'],
+        ];
+    }
+
+    /**
+     * Send the progress report to the service.
+     *
+     * @return ApiResult
+     */
+    public function send(): ApiResult
+    {
+        try {
+            $payload = $this->build();
+        } catch (\Throwable $e) {
+            return ApiResult::failure('Cannot build the progress report: ' . $e->getMessage());
+        }
+
+        return $this->apiClient->progress($payload);
+    }
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="urn:magento:framework:Event/etc/events.xsd">
+    <!-- Changed delivery settings (service URL, field data script, local assets): refresh pages and copies at once. -->
+    <event name="admin_system_config_changed_section_greenlight">
+        <!-- Changed consent (field data, lab measurements): settled and sent to the service first (0.8.0), so the
+             delivery check below sees the final field data value. -->
+        <observer name="greenlight_consent_config" instance="DuoLabs\LeggerioConnector\Observer\ConsentConfigObserver"/>
+        <observer name="greenlight_delivery_config"
+            instance="DuoLabs\LeggerioConnector\Observer\DeliveryConfigObserver"/>
+    </event>
+    <!-- Opening the module's section: take over the consent in effect on the service first (0.8.0). -->
+    <event name="controller_action_predispatch_adminhtml_system_config_edit">
+        <observer name="greenlight_consent_sync" instance="DuoLabs\LeggerioConnector\Observer\ConsentSyncObserver"/>
+    </event>
+</config>

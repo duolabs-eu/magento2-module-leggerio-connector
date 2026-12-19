@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <!--
+        Built-in FPC. Origin delivery: serves optimized copies on Kernel::load() hits and submits pages stored by
+        Kernel::process(). Proxy delivery (v0.1): Kernel::process() stores public pages, then rewrites their headers
+        to no-store and clears X-Magento-Tags; for requests with a valid x-gl-key this plugin reports the decision
+        (X-GL-Cacheable, X-GL-TTL, X-Magento-Tags) and makes such requests skip the FPC read.
+    -->
+    <type name="Magento\Framework\App\PageCache\Kernel">
+        <plugin name="greenlight_expose_cache_tags" type="DuoLabs\LeggerioConnector\Plugin\PageCache\KernelPlugin"
+            sortOrder="100"/>
+    </type>
+</config>

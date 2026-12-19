@@ -1,0 +1,46 @@
+{
+    "name": "duolabs/module-leggerio-connector",
+    "description": "Leggerio page-speed service connector: serves optimized pages stored in the shop (origin delivery), field data (RUM) and a split test of copies against originals.",
+    "type": "magento2-module",
+    "authors": [
+        {
+            "name": "Duo Labs"
+        }
+    ],
+    "license": "proprietary",
+    "version": "0.8.8",
+    "conflict": {
+        "leggerio/module-connector": "*",
+        "perfex/module-connector": "*",
+        "greenlight/module-connector": "*",
+        "duolabs/module-connector": "*"
+    },
+    "require": {
+        "php": "~8.1.0||~8.2.0||~8.3.0||~8.4.0||~8.5.0",
+        "duolabs/module-base": ">=0.1.0 <1.0",
+        "magento/framework": "^103.0.6",
+        "magento/module-admin-notification": "^100.4",
+        "magento/module-backend": "^102.0",
+        "magento/module-cache-invalidate": "^100.4",
+        "magento/module-config": "^101.2",
+        "magento/module-cron": "^100.4",
+        "magento/module-page-cache": "^100.4",
+        "magento/module-sales": "^103.0",
+        "magento/module-sitemap": "^100.4",
+        "magento/module-store": "^101.1",
+        "magento/module-url-rewrite": "^102.0",
+        "magento/module-csp": "^100.4",
+        "psr/log": "^2.0 || ^3.0"
+    },
+    "autoload": {
+        "files": [
+            "registration.php"
+        ],
+        "psr-4": {
+            "DuoLabs\\LeggerioConnector\\": ""
+        }
+    },
+    "extra": {
+        "duolabs-display-name": "DuoLabs Leggerio Connector"
+    }
+}

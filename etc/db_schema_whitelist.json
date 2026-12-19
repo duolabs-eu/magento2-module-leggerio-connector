@@ -1,0 +1,133 @@
+{
+    "greenlight_page": {
+        "column": {
+            "ref": true,
+            "url": true,
+            "store_id": true,
+            "source_hash": true,
+            "state": true,
+            "devices_ready": true,
+            "warmable": true,
+            "submitted_at": true,
+            "ready_at": true,
+            "failed_at": true,
+            "page_type": true,
+            "template": true,
+            "asset_version": true,
+            "generation": true,
+            "updated_at": true,
+            "path_hash": true,
+            "last_seen_at": true,
+            "config_fingerprint": true,
+            "csp_hash": true,
+            "warm_misses": true
+        },
+        "index": {
+            "GREENLIGHT_PAGE_STATE_UPDATED_AT": true,
+            "GREENLIGHT_PAGE_PATH_HASH": true,
+            "GREENLIGHT_PAGE_LAST_SEEN_AT_SUBMITTED_AT": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "greenlight_page_tag": {
+        "column": {
+            "ref": true,
+            "tag": true
+        },
+        "index": {
+            "GREENLIGHT_PAGE_TAG_TAG": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "GREENLIGHT_PAGE_TAG_REF_GREENLIGHT_PAGE_REF": true
+        }
+    },
+    "greenlight_copy": {
+        "column": {
+            "ref": true,
+            "device": true,
+            "html": true,
+            "source_hash": true,
+            "applied": true,
+            "asset_version": true,
+            "format": true,
+            "created_at": true,
+            "stale_at": true,
+            "config_fingerprint": true
+        },
+        "index": {
+            "GREENLIGHT_COPY_CONFIG_FINGERPRINT": true,
+            "GREENLIGHT_COPY_ASSET_VERSION": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "GREENLIGHT_COPY_REF_GREENLIGHT_PAGE_REF": true
+        }
+    },
+    "greenlight_static_hash": {
+        "column": {
+            "asset_version": true,
+            "path": true,
+            "content_hash": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "greenlight_experiment_order": {
+        "column": {
+            "day": true,
+            "store_id": true,
+            "exp_group": true,
+            "orders": true,
+            "revenue_base": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "greenlight_rate": {
+        "column": {
+            "bucket": true,
+            "period": true,
+            "count": true
+        },
+        "index": {
+            "GREENLIGHT_RATE_PERIOD": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "greenlight_pending_invalidation": {
+        "column": {
+            "id": true,
+            "tags": true,
+            "overflow": true,
+            "reason": true,
+            "created_at": true,
+            "due_at": true
+        },
+        "index": {
+            "GREENLIGHT_PENDING_INVALIDATION_DUE_AT": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "greenlight_verify_rate": {
+        "column": {
+            "scope": true,
+            "window_start": true,
+            "hits": true
+        },
+        "index": {
+            "GREENLIGHT_VERIFY_RATE_WINDOW_START": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    }
+}

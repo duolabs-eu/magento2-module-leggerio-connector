@@ -1,0 +1,17 @@
+<?php
+/**
+ * @var \DuoLabs\LeggerioConnector\Block\Adminhtml\Cache\Purge $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+declare(strict_types=1);
+?>
+<?php if ($block->canShow()): ?>
+<div class="greenlight-cache-purge">
+    <form action="<?= $escaper->escapeUrl($block->getPurgeUrl()) ?>" method="post">
+        <input name="form_key" type="hidden" value="<?= $escaper->escapeHtmlAttr($block->getFormKey()) ?>"/>
+        <button type="submit" class="action-default scalable">
+            <span><?= $escaper->escapeHtml(__('Purge Leggerio cache')) ?></span>
+        </button>
+    </form>
+</div>
+<?php endif; ?>

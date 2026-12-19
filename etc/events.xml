@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="urn:magento:framework:Event/etc/events.xsd">
+    <!-- Same hook points as Magento_CacheInvalidate (Varnish integration). -->
+    <!-- Proxy delivery: report to the proxy (no-op in origin delivery). Origin delivery: mark local pages stale. -->
+    <event name="clean_cache_by_tags">
+        <observer name="greenlight_clean_cache_by_tags"
+            instance="DuoLabs\LeggerioConnector\Observer\CleanCacheByTagsObserver"/>
+        <observer name="greenlight_mark_stale_by_tags"
+            instance="DuoLabs\LeggerioConnector\Observer\MarkStaleByTagsObserver"/>
+    </event>
+    <event name="adminhtml_cache_flush_system">
+        <observer name="greenlight_flush_all" instance="DuoLabs\LeggerioConnector\Observer\FlushAllObserver"/>
+        <observer name="greenlight_mark_all_stale" instance="DuoLabs\LeggerioConnector\Observer\MarkAllStaleObserver"/>
+    </event>
+    <event name="adminhtml_cache_flush_all">
+        <observer name="greenlight_flush_all" instance="DuoLabs\LeggerioConnector\Observer\FlushAllObserver"/>
+        <observer name="greenlight_mark_all_stale" instance="DuoLabs\LeggerioConnector\Observer\MarkAllStaleObserver"/>
+    </event>
+    <event name="adminhtml_cache_refresh_type">
+        <observer name="greenlight_flush_all" instance="DuoLabs\LeggerioConnector\Observer\FlushAllObserver"/>
+        <observer name="greenlight_mark_all_stale" instance="DuoLabs\LeggerioConnector\Observer\MarkAllStaleObserver"/>
+    </event>
+    <event name="clean_media_cache_after">
+        <observer name="greenlight_flush_all" instance="DuoLabs\LeggerioConnector\Observer\FlushAllObserver"/>
+        <observer name="greenlight_mark_all_stale" instance="DuoLabs\LeggerioConnector\Observer\MarkAllStaleObserver"/>
+    </event>
+    <event name="clean_catalog_images_cache_after">
+        <observer name="greenlight_flush_all" instance="DuoLabs\LeggerioConnector\Observer\FlushAllObserver"/>
+        <observer name="greenlight_mark_all_stale" instance="DuoLabs\LeggerioConnector\Observer\MarkAllStaleObserver"/>
+    </event>
+    <event name="assign_theme_to_stores_after">
+        <observer name="greenlight_flush_all" instance="DuoLabs\LeggerioConnector\Observer\FlushAllObserver"/>
+        <observer name="greenlight_mark_all_stale" instance="DuoLabs\LeggerioConnector\Observer\MarkAllStaleObserver"/>
+    </event>
+    <!-- Split test (0.4.0): count the order for the visitor's group. Global: Luma places orders over REST. -->
+    <event name="checkout_submit_all_after">
+        <observer name="greenlight_experiment_order"
+            instance="DuoLabs\LeggerioConnector\Observer\RecordExperimentOrderObserver"/>
+    </event>
+</config>

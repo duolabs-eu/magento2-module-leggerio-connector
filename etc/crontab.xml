@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Cron:etc/crontab.xsd">
+    <group id="greenlight">
+        <job name="greenlight_pull_results" instance="DuoLabs\LeggerioConnector\Cron\PullResults" method="execute">
+            <schedule>* * * * *</schedule>
+        </job>
+        <job name="greenlight_warm" instance="DuoLabs\LeggerioConnector\Cron\WarmPages" method="execute">
+            <schedule>* * * * *</schedule>
+        </job>
+        <job name="greenlight_pages_clean" instance="DuoLabs\LeggerioConnector\Cron\CleanPages" method="execute">
+            <schedule>*/10 * * * *</schedule>
+        </job>
+        <job name="greenlight_consent_sync" instance="DuoLabs\LeggerioConnector\Cron\SyncConsent" method="execute">
+            <schedule>*/5 * * * *</schedule>
+        </job>
+        <job name="greenlight_assets_clean" instance="DuoLabs\LeggerioConnector\Cron\CleanAssets" method="execute">
+            <schedule>17 3 * * *</schedule>
+        </job>
+    </group>
+</config>

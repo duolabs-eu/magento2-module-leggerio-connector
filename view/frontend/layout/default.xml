@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!--
+    Field data (RUM) and split test script on every storefront page, Luma and Hyvä alike (both themes have the
+    before.body.end container). Frontend area only: the admin never gets it. The block renders nothing while the
+    connector is off, not configured or "Collect Field Data" is No.
+-->
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <body>
+        <referenceContainer name="before.body.end">
+            <block class="DuoLabs\LeggerioConnector\Block\Rum" name="greenlight.rum" before="-"/>
+        </referenceContainer>
+    </body>
+</page>

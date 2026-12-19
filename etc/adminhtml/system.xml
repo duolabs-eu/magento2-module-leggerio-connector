@@ -1,0 +1,234 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
+    <system>
+        <tab id="greenlight" translate="label" sortOrder="1000">
+            <label>Leggerio</label>
+        </tab>
+        <section id="greenlight" translate="label" type="text" sortOrder="10" showInDefault="1" showInWebsite="0"
+            showInStore="0">
+            <class>separator-top</class>
+            <label>Page Speed Service</label>
+            <tab>greenlight</tab>
+            <resource>DuoLabs_LeggerioConnector::config</resource>
+            <group id="general" translate="label" type="text" sortOrder="10" showInDefault="1" showInWebsite="0"
+                showInStore="0">
+                <label>General</label>
+                <field id="enabled" translate="label" type="select" sortOrder="10" showInDefault="1" showInWebsite="0"
+                    showInStore="0" canRestore="1">
+                    <label>Enable Connector</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Origin delivery: optimized copies of public pages are served from this shop.</comment>
+                </field>
+                <field id="csp_external" translate="label comment" type="select" sortOrder="17" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Another Layer Adds Content-Security-Policy</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>No (default): the Content-Security-Policy headers of Magento are all there is, and the module sends them to the service with every page; a shop without a policy lets the service speed up the first frame. Yes: nginx, Varnish or a CDN adds a policy that Magento does not see; the module then does not tell the service about the policy and the early first frame stays off.</comment>
+                </field>
+                <field id="diagnostics" translate="label" type="label" sortOrder="16" showInDefault="1"
+                    showInWebsite="0" showInStore="0">
+                    <label>Setup Check</label>
+                    <frontend_model>DuoLabs\LeggerioConnector\Block\Adminhtml\System\Config\Diagnostics</frontend_model>
+                </field>
+                <field id="service_url" translate="label comment" type="text" sortOrder="20" showInDefault="1"
+                    showInWebsite="0" showInStore="0">
+                    <label>Service URL</label>
+                    <comment>The site's service address from the Leggerio panel, e.g. https://gl.example.com. The API is called under /__gl/api.</comment>
+                    <validate>validate-url</validate>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+                <field id="api_key" translate="label comment" type="obscure" sortOrder="30" showInDefault="1"
+                    showInWebsite="0" showInStore="0">
+                    <label>API Key</label>
+                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
+                    <comment>Sent as the x-gl-key header. Stored encrypted.</comment>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+            </group>
+            <group id="origin" translate="label" type="text" sortOrder="15" showInDefault="1" showInWebsite="0"
+                showInStore="0">
+                <label>Stored Copies (Origin Delivery)</label>
+                <field id="keep_on_flush" translate="label comment" type="select" sortOrder="10" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Keep Copies on Full Cache Flush</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Yes: after Flush Magento Cache / cache:flush the optimized copies stay in the database, are served as stale (X-GL-Cache: STALE) and refreshed in the background, as long as the static content version is unchanged. No: a full flush deletes them, as in version 0.3.0. Product, category and CMS changes always delete the affected copies.</comment>
+                </field>
+                <field id="stale_max_hours" translate="label comment" type="text" sortOrder="20" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Serve Stale Copies for at Most (Hours)</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-0-720</validate>
+                    <comment>A stale copy is served this long after it became stale; then the original page is served until the new copy arrives. 0: stale copies are never served.</comment>
+                </field>
+                <field id="copy_lifetime_hours" translate="label comment" type="text" sortOrder="30" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Copy Lifetime (Hours)</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-0-87600</validate>
+                    <comment>A copy older than this (plus up to 10 % per page, so copies made together do not age together) counts as stale and is refreshed the next time the page is viewed. Safety net for content that changes without a cache tag. 0: no age limit. Default 168 (7 days).</comment>
+                </field>
+                <field id="varnish_max_copy_age_hours" translate="label comment" type="text" sortOrder="35"
+                    showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Maximum Copy Age behind Varnish (Hours)</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-0-87600</validate>
+                    <comment>Varnish only: a copy older than this (exactly, or than Copy Lifetime, whichever is reached first) counts as stale and is refreshed. Bounds how long a change made while the page rendered can stay unseen. Set it a few hours below the Varnish TTL ("TTL for public content", system/full_page_cache/ttl) so the first render after Varnish expires sees the copy as stale. 0: off, only Copy Lifetime. Default 20.</comment>
+                </field>
+                <field id="off_cookies" translate="label comment" type="textarea" sortOrder="40" showInDefault="1"
+                    showInWebsite="0" showInStore="0">
+                    <label>Original Page for Requests with Cookies</label>
+                    <comment><![CDATA[Cookie names, one per line or comma separated (letters, digits, _ . - only; at most 20). A request carrying any of them gets the original page and never a stored copy, e.g. a preview or test cookie of another extension. Built-in page cache: works at once. Varnish: the names are part of the VCL snippet; install the output of <code>bin/magento greenlight:varnish:vcl</code> again after a change, until then the old list applies.]]></comment>
+                </field>
+                <field id="query_params" translate="label comment" type="textarea" sortOrder="50" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Significant Query Parameters</label>
+                    <comment><![CDATA[Parameter names, one per line or comma separated. Only a URL whose query has nothing but these parameters is recorded and optimized; Marketing parameters (utm_*, gclid, fbclid and the rest of Magento's list) are removed from the recorded URL first; any other parameter (an arbitrary ?x=1) gets the original page and creates no page entry. Add the codes of your layered navigation attributes (e.g. color, brand). Empty: the default list.]]></comment>
+                </field>
+                <field id="new_pages_per_minute" translate="label comment" type="text" sortOrder="60" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>New Pages per Minute (per Store View)</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-0-100000</validate>
+                    <comment>At most this many URLs not seen before are recorded and sent for optimization per minute and store view; further new URLs get the original page until the next minute. Known pages are not limited. 0: no limit. Default 60.</comment>
+                </field>
+                <field id="new_pages_per_client" translate="label comment" type="text" sortOrder="65" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>New Pages per Minute per Visitor</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-0-100000</validate>
+                    <comment>Share of the limit above one visitor (IP address; IPv6 per /64 network) may use per minute and store view, so a single client cannot use up the whole budget. Behind Varnish or another proxy on the shop's own network (private address) the address is taken from X-Forwarded-For, read from the right: the first public address there counts. A proxy on the shop's own network that does not append to X-Forwarded-For leaves only private addresses: then every visitor shares one address and only the store limit above applies in practice. The warm-up is not limited. 0: no per-visitor limit. Default 10.</comment>
+                </field>
+                <field id="variants_per_path" translate="label comment" type="text" sortOrder="67" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Query Variants per Page</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-0-100000</validate>
+                    <comment>At most this many entries with a query (?p=2, ?color=4&amp;p=3, ...) are recorded per page URL; a further variant gets the original page and creates no entry. Entries with a query that no visitor asked for within the cleanup age are not warmed and are removed, even with a current copy. 0: no cap. Default 30.</comment>
+                </field>
+                <field id="paths" translate="label comment" type="textarea" sortOrder="70" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Pages without URL Rewrite</label>
+                    <comment><![CDATA[Only canonical storefront URLs are recorded and optimized: the home page, the exact URL of a URL rewrite (products, categories, CMS pages) and the paths listed here, relative to the store base URL and compared exactly (case, trailing slash), one per line or comma separated; a trailing * matches every path starting with the rest. Any other spelling (/catalog/category/view/id/5/x/1, other case, %2F, //, ?&&) gets the original page and creates no page entry. Empty: the default list (catalogsearch/result/, contact/).]]></comment>
+                </field>
+                <field id="cleanup_days" translate="label comment" type="text" sortOrder="80" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Remove Unused Page Entries after Days</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-1-3650</validate>
+                    <comment>Page entries not changed for this many days are removed when they have no copy, or when they failed or are not warmable and their copies are all stale. Entries with a query (?p=2) that no visitor asked for within this many days are removed with their copies. Other entries with a current copy are never removed. Default 30.</comment>
+                </field>
+                <field id="cleanup_rows" translate="label comment" type="text" sortOrder="90" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Page Entries Removed per Run</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-0-100000</validate>
+                    <comment>At most this many entries are removed per run of the cron job greenlight_pages_clean (every 10 minutes). 0: no cleanup. Default 1000.</comment>
+                </field>
+            </group>
+            <group id="field" translate="label" type="text" sortOrder="17" showInDefault="1" showInWebsite="0"
+                showInStore="0">
+                <label>Field Data, Lab Measurements and Split Test</label>
+                <field id="consent_state" translate="label" type="label" sortOrder="5" showInDefault="1"
+                    showInWebsite="0" showInStore="0">
+                    <label>Consent in Effect</label>
+                    <frontend_model>DuoLabs\LeggerioConnector\Block\Adminhtml\System\Config\ConsentState</frontend_model>
+                </field>
+                <field id="rum_enabled" translate="label comment" type="select" sortOrder="10" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Collect Field Data (Real Visitors)</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment><![CDATA[Off by default: your consent. Yes: a small inline script on every storefront page measures how fast the page is for real visitors and sends one beacon per page view to the Leggerio service with: the shop's host name, the page type, the device class (mobile or desktop, by window width), original page or optimized copy, the split test group, whether it is the first page of the browser session, and the timings LCP, INP, CLS and TTFB. No cookie for the measurement (one sessionStorage entry <code>gl_rum</code>), no customer or order data. The service application keeps only daily counters per page type and device, without IP address, User-Agent or URL; the web server in front of the service writes each request (IP address, User-Agent, URL) to its access log, kept for 14 days. Can also be switched on or off on the site page of the Leggerio dashboard: the latest change wins and is shown above. Results: Duo Labs &gt; Page Speed. Needs the connector enabled with Service URL and API key. Details: <a href="https://leggerio.com/docs" target="_blank" rel="noopener">leggerio.com/docs</a> (Real-visitor metrics).]]></comment>
+                </field>
+                <field id="rum_wait_consent" translate="label comment" type="select" sortOrder="12" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Field Data Only After Analytics Consent</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment><![CDATA[Yes (default): a visitor is measured only after their consent to analytics cookies; until then nothing is stored in the browser and nothing is sent (this also stops new split-test assignments, cookie gl_exp). With DuoLabs Cookie Consent 0.1.3 or newer, enabled for the store, nothing is needed: it sends the consent itself (switched off, it sends nothing, and no visitor is measured). Older versions of it start the script only with their Leggerio integration on. With another consent banner, the banner must start it, on every page view where the visitor has accepted analytics: set <code>window.leggerioConsent = {analytics: true}</code> as early as possible and also send <code>window.dispatchEvent(new CustomEvent("leggerio:consent", {detail: {analytics: true}}))</code> (an event sent before this script runs is not seen; the variable is). Without that, no visitor is measured. Withdrawing consent stops the measurement from the next page view; the banner must then also delete the cookie <code>gl_exp</code> (path /) and the sessionStorage entry <code>gl_rum</code>, as for any analytics cookie (DuoLabs Cookie Consent does this itself). No: the script starts at once unless DuoLabs Cookie Consent holds it; you are then responsible for the visitors' consent, which is usually required in the EU and the UK. Details: <a href="https://leggerio.com/docs" target="_blank" rel="noopener">leggerio.com/docs</a>.]]></comment>
+                    <depends>
+                        <field id="rum_enabled">1</field>
+                    </depends>
+                </field>
+                <field id="measure_enabled" translate="label comment" type="select" sortOrder="15" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Lab Measurements (Before and After)</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment><![CDATA[Off by default: your consent. Yes: the Leggerio service loads selected public pages of this shop like an anonymous visitor and measures them with Lighthouse, or with Google PageSpeed Insights (then Google loads the page URL), as the original and as the optimized copy. No customer data is involved. Results and the "Measure again" button: Duo Labs &gt; Page Speed. Can also be switched on or off on the site page of the Leggerio dashboard: the latest change wins. Details: <a href="https://leggerio.com/docs" target="_blank" rel="noopener">leggerio.com/docs</a> (Page Speed report).]]></comment>
+                </field>
+                <field id="rum_sample" translate="label comment" type="text" sortOrder="20" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Measured Sessions (%)</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-1-100</validate>
+                    <comment>Share of browser sessions that send beacons. While the split test runs every session is measured (sessions are the basis of the conversion rate).</comment>
+                    <depends>
+                        <field id="rum_enabled">1</field>
+                    </depends>
+                </field>
+                <field id="experiment_enabled" translate="label comment" type="select" sortOrder="30" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Split Test: Copies against Originals</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment><![CDATA[Origin delivery only. A share of new visitors (cookie gl_exp, 30 days) keeps getting the original pages; orders are counted per group and the report compares conversion and revenue per session. A visitor's first page view is always served as usual. Built-in page cache: works at once. Varnish: runs only after the VCL snippet of version 0.4.0 is installed (<code>bin/magento greenlight:varnish:vcl</code>); until then nobody is assigned and the Setup Check says so. Needs Collect Field Data. Included in the Scale plan: on another plan the split test stays paused (every visitor gets the copies) and the Setup Check says "Not included in your plan"; it runs by itself once the plan includes it.]]></comment>
+                    <depends>
+                        <field id="rum_enabled">1</field>
+                    </depends>
+                </field>
+                <field id="holdout_percent" translate="label comment" type="text" sortOrder="40" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Visitors on Original Pages (%)</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-1-50</validate>
+                    <comment>1 to 50, default 10. A change affects only visitors assigned from then on.</comment>
+                    <depends>
+                        <field id="rum_enabled">1</field>
+                        <field id="experiment_enabled">1</field>
+                    </depends>
+                </field>
+            </group>
+            <group id="warmup" translate="label" type="text" sortOrder="20" showInDefault="1" showInWebsite="0"
+                showInStore="0">
+                <label>Warm-up (Origin Delivery)</label>
+                <field id="pages_per_minute" translate="label comment" type="text" sortOrder="10" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Pages per Minute</label>
+                    <validate>validate-digits validate-digits-range digits-range-0-1000</validate>
+                    <comment>Pages the warm-up cron requests from this shop per run (anonymous visitor). 0 switches the warm-up off.</comment>
+                </field>
+                <field id="rewarm_on_change" translate="label comment" type="select" sortOrder="20" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Re-warm Changed Pages</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Pages invalidated by cache tags (product, category, CMS changes) are requested again automatically.</comment>
+                </field>
+                <field id="auto_after_flush" translate="label comment" type="select" sortOrder="30" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Warm Up After Full Cache Flush</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>After Flush Magento Cache / Flush Cache Storage all known pages are requested again.</comment>
+                </field>
+                <field id="http_user" translate="label comment" type="text" sortOrder="40" showInDefault="1"
+                    showInWebsite="0" showInStore="0">
+                    <label>HTTP Auth User (password-protected shops)</label>
+                    <comment>Only for shops behind HTTP Basic authentication, such as staging servers: the warm-up requests this shop like a visitor and needs the same login. Leave empty otherwise.</comment>
+                </field>
+                <field id="http_password" translate="label" type="obscure" sortOrder="50" showInDefault="1"
+                    showInWebsite="0" showInStore="0">
+                    <label>HTTP Auth Password</label>
+                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
+                </field>
+            </group>
+            <group id="assets" translate="label" type="text" sortOrder="30" showInDefault="1" showInWebsite="0"
+                showInStore="0">
+                <label>Local Images and Fonts (Origin Delivery)</label>
+                <field id="local" translate="label comment" type="select" sortOrder="10" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Store Optimized Images and Fonts Locally</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Yes: optimized images (WebP) and fonts are downloaded into pub/media/greenlight when a copy is stored and served from the shop's media URL. No: they load from the service, as in version 0.2.</comment>
+                </field>
+                <field id="retention_days" translate="label comment" type="text" sortOrder="20" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Keep Unused Files (Days)</label>
+                    <validate>required-entry validate-digits validate-digits-range digits-range-1-3650</validate>
+                    <comment>Files not written or reused by a stored page for this many days are deleted by the daily cleanup (cron greenlight_assets_clean or bin/magento greenlight:run).</comment>
+                </field>
+            </group>
+        </section>
+    </system>
+</config>

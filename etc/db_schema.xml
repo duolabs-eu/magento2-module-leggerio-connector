@@ -1,0 +1,193 @@
+<?xml version="1.0"?>
+<schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="urn:magento:framework:Setup/Declaration/Schema/etc/schema.xsd">
+    <table name="greenlight_page" resource="default" engine="innodb" comment="Greenlight Origin Delivery Pages">
+        <column xsi:type="varchar" name="ref" nullable="false" length="128"
+            comment="Page Cache Identifier or url_ Placeholder"/>
+        <column xsi:type="text" name="url" nullable="false" comment="Page URL"/>
+        <column xsi:type="smallint" name="store_id" unsigned="true" nullable="true" identity="false"
+            comment="Store ID"/>
+        <column xsi:type="varchar" name="source_hash" nullable="true" length="64"
+            comment="SHA-256 of the Submitted HTML"/>
+        <column xsi:type="varchar" name="state" nullable="false" length="16" default="pending"
+            comment="pending|submitted|ready|failed|stale|gone"/>
+        <column xsi:type="varchar" name="devices_ready" nullable="true" length="32"
+            comment="Devices With a Stored Copy"/>
+        <column xsi:type="smallint" name="warmable" unsigned="true" nullable="false" identity="false" default="1"
+            comment="Reachable by the Anonymous Warm-up"/>
+        <column xsi:type="datetime" name="submitted_at" nullable="true" comment="Submitted At (UTC)"/>
+        <column xsi:type="datetime" name="ready_at" nullable="true" comment="Ready At (UTC)"/>
+        <column xsi:type="datetime" name="failed_at" nullable="true" comment="Failed At (UTC)"/>
+        <column xsi:type="varchar" name="page_type" nullable="true" length="16"
+            comment="home|category|product|cms|other"/>
+        <column xsi:type="varchar" name="template" nullable="true" length="64" comment="Layout Template Signature"/>
+        <column xsi:type="varchar" name="asset_version" nullable="true" length="64"
+            comment="Static Version at Submission"/>
+        <column xsi:type="int" name="generation" unsigned="true" nullable="false" identity="false" default="0"
+            comment="Invalidation Generation"/>
+        <column xsi:type="varchar" name="config_fingerprint" nullable="true" length="64"
+            comment="Delivery Settings Fingerprint at Submission"/>
+        <!-- 0.5.1: hash of the enforced Content-Security-Policy values sent with the last submission; NULL = none
+             sent. -->
+        <column xsi:type="char" name="csp_hash" nullable="true" length="64"
+            comment="SHA-256 of the CSP Sent at Submission"/>
+        <column xsi:type="timestamp" name="updated_at" on_update="true" nullable="false" default="CURRENT_TIMESTAMP"
+            comment="Updated At"/>
+        <!-- 0.4.3: rows written before 0.4.3 keep NULL until their next submission. -->
+        <column xsi:type="char" name="path_hash" nullable="true" length="40"
+            comment="SHA-1 of the URL without Scheme and Query"/>
+        <column xsi:type="datetime" name="last_seen_at" nullable="true"
+            comment="Last Submission Caused by a Visitor (UTC)"/>
+        <!-- 0.8.1: warm-ups in a row answered without feedback (Varnish); reset by a submission (Warmer). -->
+        <column xsi:type="smallint" name="warm_misses" unsigned="true" nullable="false" identity="false" default="0"
+            comment="Warm-ups in a Row Without Feedback"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="ref"/>
+        </constraint>
+        <index referenceId="GREENLIGHT_PAGE_STATE_UPDATED_AT" indexType="btree">
+            <column name="state"/>
+            <column name="updated_at"/>
+        </index>
+        <index referenceId="GREENLIGHT_PAGE_PATH_HASH" indexType="btree">
+            <column name="path_hash"/>
+        </index>
+        <!-- Query-row expiry (PageCleaner): last_seen_at < ?, and last_seen_at IS NULL AND submitted_at < ?. -->
+        <index referenceId="GREENLIGHT_PAGE_LAST_SEEN_AT_SUBMITTED_AT" indexType="btree">
+            <column name="last_seen_at"/>
+            <column name="submitted_at"/>
+        </index>
+    </table>
+    <table name="greenlight_page_tag" resource="default" engine="innodb" comment="Greenlight Origin Delivery Page Tags">
+        <column xsi:type="varchar" name="ref" nullable="false" length="128" comment="Page Ref"/>
+        <column xsi:type="varchar" name="tag" nullable="false" length="255" comment="Cache Tag"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="ref"/>
+            <column name="tag"/>
+        </constraint>
+        <constraint xsi:type="foreign" referenceId="GREENLIGHT_PAGE_TAG_REF_GREENLIGHT_PAGE_REF"
+            table="greenlight_page_tag" column="ref" referenceTable="greenlight_page" referenceColumn="ref"
+            onDelete="CASCADE"/>
+        <index referenceId="GREENLIGHT_PAGE_TAG_TAG" indexType="btree">
+            <column name="tag"/>
+        </index>
+    </table>
+    <table name="greenlight_copy" resource="default" engine="innodb" comment="Greenlight Optimized Copies">
+        <column xsi:type="varchar" name="ref" nullable="false" length="128" comment="Page Ref"/>
+        <column xsi:type="varchar" name="device" nullable="false" length="16" comment="mobile|desktop"/>
+        <column xsi:type="mediumblob" name="html" nullable="false" comment="Optimized HTML, zlib-compressed"/>
+        <column xsi:type="varchar" name="source_hash" nullable="false" length="64"
+            comment="SHA-256 of the Submitted HTML"/>
+        <column xsi:type="text" name="applied" nullable="true" comment="Applied Optimizations (JSON list)"/>
+        <column xsi:type="varchar" name="asset_version" nullable="true" length="64"
+            comment="Static Version the Copy Refers To"/>
+        <column xsi:type="smallint" name="format" unsigned="true" nullable="false" identity="false" default="1"
+            comment="Copy Format (CopyRepository::COPY_FORMAT)"/>
+        <column xsi:type="datetime" name="created_at" nullable="false" comment="Stored At (UTC)"/>
+        <column xsi:type="datetime" name="stale_at" nullable="true" comment="Marked Stale At (UTC)"/>
+        <column xsi:type="varchar" name="config_fingerprint" nullable="true" length="64"
+            comment="Delivery Settings Fingerprint of the Copy"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="ref"/>
+            <column name="device"/>
+        </constraint>
+        <constraint xsi:type="foreign" referenceId="GREENLIGHT_COPY_REF_GREENLIGHT_PAGE_REF" table="greenlight_copy"
+            column="ref" referenceTable="greenlight_page" referenceColumn="ref" onDelete="CASCADE"/>
+        <!-- Fingerprint baseline (CopyRepository::findUnstamped, countUnstamped): config_fingerprint IS NULL. Without
+             it every batch scans the table (HTML blobs) past the copies stamped so far. -->
+        <index referenceId="GREENLIGHT_COPY_CONFIG_FINGERPRINT" indexType="btree">
+            <column name="config_fingerprint"/>
+        </index>
+        <index referenceId="GREENLIGHT_COPY_ASSET_VERSION" indexType="btree">
+            <column name="asset_version"/>
+        </index>
+    </table>
+    <!-- Content hashes of the static files stored copies refer to, per static content version (StaticContentMigrator):
+         a deployment that changes no referenced file keeps the copies. -->
+    <table name="greenlight_static_hash" resource="default" engine="innodb" charset="utf8mb4" collation="utf8mb4_bin"
+        comment="Greenlight Static File Hashes per Static Version">
+        <column xsi:type="varchar" name="asset_version" nullable="false" length="64" comment="Static Content Version"/>
+        <column xsi:type="varchar" name="path" nullable="false" length="255" comment="Path Below pub/static"/>
+        <column xsi:type="varchar" name="content_hash" nullable="false" length="40" default=""
+            comment="SHA-1 of the File; Empty = File Absent"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="asset_version"/>
+            <column name="path"/>
+        </constraint>
+    </table>
+    <!-- Split test (0.4.0): orders per UTC day, store view and group (cookie gl_exp: o = optimized copies, h = holdout
+         on the original pages). Revenue in base currency; it never leaves the shop. -->
+    <table name="greenlight_experiment_order" resource="default" engine="innodb"
+        comment="Greenlight Split Test Orders per Day">
+        <column xsi:type="date" name="day" nullable="false" comment="Day (UTC)"/>
+        <column xsi:type="smallint" name="store_id" unsigned="true" nullable="false" identity="false" default="0"
+            comment="Store ID"/>
+        <column xsi:type="varchar" name="exp_group" nullable="false" length="1" comment="o|h"/>
+        <column xsi:type="int" name="orders" unsigned="true" nullable="false" identity="false" default="0"
+            comment="Orders"/>
+        <column xsi:type="decimal" name="revenue_base" scale="4" precision="20" unsigned="false" nullable="false"
+            default="0" comment="Grand Total in Base Currency"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="day"/>
+            <column name="store_id"/>
+            <column name="exp_group"/>
+        </constraint>
+    </table>
+    <!-- New-page rate limit (0.4.3): one atomic counter per bucket (store view or client) and minute; old
+         minutes are removed by greenlight_pages_clean. -->
+    <table name="greenlight_rate" resource="default" engine="innodb" comment="Greenlight New-Page Rate Counters">
+        <column xsi:type="varchar" name="bucket" nullable="false" length="64" comment="Store or Client Bucket"/>
+        <column xsi:type="int" name="period" unsigned="true" nullable="false" identity="false"
+            comment="Minute Number (Unix Time / 60)"/>
+        <column xsi:type="int" name="count" unsigned="true" nullable="false" identity="false" default="0"
+            comment="New Pages Counted"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="bucket"/>
+            <column name="period"/>
+        </constraint>
+        <!-- purgeBefore(): period < ? (the primary key starts with bucket). -->
+        <index referenceId="GREENLIGHT_RATE_PERIOD" indexType="btree">
+            <column name="period"/>
+        </index>
+    </table>
+    <!-- Post-commit invalidations that may not have been applied (FullRefreshMarker): a row per running invalidation
+         (reason NULL, due after a grace time) or per failure (due at once); the next pull reads the due rows by due_at
+         and deletes them by id. -->
+    <table name="greenlight_pending_invalidation" resource="default" engine="innodb"
+        comment="Greenlight Pending Invalidations">
+        <column xsi:type="int" name="id" unsigned="true" nullable="false" identity="true" comment="ID"/>
+        <column xsi:type="mediumtext" name="tags" nullable="false"
+            comment="Cache Tags (JSON list, up to FullRefreshMarker::MAX_TAGS)"/>
+        <column xsi:type="smallint" name="overflow" unsigned="true" nullable="false" identity="false" default="0"
+            comment="More Tags Than Kept"/>
+        <column xsi:type="varchar" name="reason" nullable="true" length="500"
+            comment="Failure Reason (NULL: invalidation running)"/>
+        <column xsi:type="int" name="created_at" unsigned="true" nullable="false" identity="false"
+            comment="Written At (Unix Time)"/>
+        <column xsi:type="int" name="due_at" unsigned="true" nullable="false" identity="false"
+            comment="Reported From (Unix Time)"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="id"/>
+        </constraint>
+        <index referenceId="GREENLIGHT_PENDING_INVALIDATION_DUE_AT" indexType="btree">
+            <column name="due_at"/>
+        </index>
+    </table>
+    <!-- Rate limit of GET /greenlight/verify (Verify\RateLimiter): a counter per one-minute window for every client IP
+         (SHA-256 of the address) and one for all requests; past windows are deleted. -->
+    <table name="greenlight_verify_rate" resource="default" engine="innodb"
+        comment="Greenlight Verify Route Rate Limit">
+        <column xsi:type="varchar" name="scope" nullable="false" length="80"
+            comment="ip:SHA-256 of the Client IP, or all"/>
+        <column xsi:type="int" name="window_start" unsigned="true" nullable="false" identity="false"
+            comment="Window Start (Unix Time)"/>
+        <column xsi:type="int" name="hits" unsigned="true" nullable="false" identity="false" default="0"
+            comment="Requests in the Window"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="scope"/>
+            <column name="window_start"/>
+        </constraint>
+        <index referenceId="GREENLIGHT_VERIFY_RATE_WINDOW_START" indexType="btree">
+            <column name="window_start"/>
+        </index>
+    </table>
+</schema>

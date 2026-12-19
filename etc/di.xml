@@ -1,0 +1,87 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <preference for="DuoLabs\LeggerioConnector\Api\ApiClientInterface"
+        type="DuoLabs\LeggerioConnector\Model\ApiClient"/>
+    <!--
+        Trial verification GET /greenlight/verify: answered by the outermost plugin on the HTTP application, before the
+        area and the front controller are loaded (building the front controller already starts a session), so no
+        session, cookies, page cache or origin delivery (see VerifyRoutePlugin).
+    -->
+    <type name="Magento\Framework\App\Http">
+        <plugin name="greenlight_verify_route" type="DuoLabs\LeggerioConnector\Plugin\App\VerifyRoutePlugin"
+            sortOrder="-1000"/>
+    </type>
+    <preference for="DuoLabs\LeggerioConnector\Model\StaticFileTimes"
+        type="DuoLabs\LeggerioConnector\Model\InodeChangeTime"/>
+    <type name="Magento\Framework\Console\CommandListInterface">
+        <arguments>
+            <argument name="commands" xsi:type="array">
+                <item name="greenlight_purge"
+                    xsi:type="object">DuoLabs\LeggerioConnector\Console\Command\PurgeCommand</item>
+                <item name="greenlight_warmup"
+                    xsi:type="object">DuoLabs\LeggerioConnector\Console\Command\WarmupCommand</item>
+                <item name="greenlight_status"
+                    xsi:type="object">DuoLabs\LeggerioConnector\Console\Command\StatusCommand</item>
+                <item name="greenlight_run"
+                    xsi:type="object">DuoLabs\LeggerioConnector\Console\Command\RunCommand</item>
+                <item name="greenlight_pull"
+                    xsi:type="object">DuoLabs\LeggerioConnector\Console\Command\PullCommand</item>
+                <item name="greenlight_submit"
+                    xsi:type="object">DuoLabs\LeggerioConnector\Console\Command\SubmitCommand</item>
+                <item name="greenlight_varnish_vcl"
+                    xsi:type="object">DuoLabs\LeggerioConnector\Console\Command\VarnishVclCommand</item>
+                <item name="greenlight_assets_clean"
+                    xsi:type="object">DuoLabs\LeggerioConnector\Console\Command\AssetsCleanCommand</item>
+            </argument>
+        </arguments>
+    </type>
+    <!-- Licence leases are verified with the service's Ed25519 public key (= LeaseVerifier::PUBLIC_KEY). -->
+    <!-- 0.8.2: the Varnish warm key never goes into app/etc/config.php (app:config:dump). -->
+    <type name="Magento\Config\Model\Config\TypePool">
+        <arguments>
+            <argument name="sensitive" xsi:type="array">
+                <item name="greenlight/warmup/varnish_key" xsi:type="string">1</item>
+            </argument>
+        </arguments>
+    </type>
+    <type name="DuoLabs\LeggerioConnector\Model\Licence\LeaseVerifier">
+        <arguments>
+            <argument name="publicKeyHex"
+                xsi:type="string">64527d0d265abce84c84c82ef50756028cc97f0dd4bd756a584a198b310e9572</argument>
+        </arguments>
+    </type>
+    <!-- The layout (page template signature) is needed only when a page was rendered in the request, not on page cache
+         hits. -->
+    <type name="DuoLabs\LeggerioConnector\Model\OriginDelivery">
+        <arguments>
+            <argument name="pageClassifier"
+                xsi:type="object">DuoLabs\LeggerioConnector\Model\PageClassifier\Proxy</argument>
+        </arguments>
+    </type>
+    <!-- Raw "system" config (before the {{base_url}} placeholder processing), read only when the host set is rebuilt;
+         the same proxy Magento_Config injects into Magento\Config\App\Config\Type\System. -->
+    <type name="DuoLabs\LeggerioConnector\Model\StoreHosts">
+        <arguments>
+            <argument name="systemReader"
+                xsi:type="object">Magento\Config\App\Config\Type\System\Reader\Proxy</argument>
+        </arguments>
+    </type>
+    <!-- Allow the service host for images and fonts in the shop's Content-Security-Policy (origin delivery). -->
+    <type name="Magento\Csp\Model\CompositePolicyCollector">
+        <arguments>
+            <argument name="collectors" xsi:type="array">
+                <item name="greenlight" xsi:type="object"
+                    sortOrder="200">DuoLabs\LeggerioConnector\Model\Csp\ServiceHostCollector\Proxy</item>
+            </argument>
+        </arguments>
+    </type>
+    <!-- Both arguments are optional in the constructor (older callers), so Magento would pass null without these lines:
+         settings locked in app/etc would count as the client's choice, and the plan gate (0.8.5) would never run. -->
+    <type name="DuoLabs\LeggerioConnector\Model\ConsentSync">
+        <arguments>
+            <argument name="deploymentConfig" xsi:type="object">Magento\Framework\App\DeploymentConfig</argument>
+            <argument name="planFeatures" xsi:type="object">DuoLabs\LeggerioConnector\Model\PlanFeatures</argument>
+        </arguments>
+    </type>
+</config>

@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="urn:magento:framework:Event/etc/events.xsd">
+    <!-- Origin delivery with Varnish: Magento does not run the page cache kernel, hook in before the response
+         leaves. -->
+    <event name="controller_front_send_response_before">
+        <observer name="greenlight_varnish_origin_delivery"
+            instance="DuoLabs\LeggerioConnector\Observer\VarnishResponseObserver"/>
+    </event>
+</config>
