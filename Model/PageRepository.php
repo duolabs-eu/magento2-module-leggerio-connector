@@ -278,6 +278,7 @@ class PageRepository
      * @param string|null $configFingerprint Config::getDeliveryFingerprint() of the process that sends the page;
      *                                       always replaced (PageSubmitter::decide(), ResultsPuller compare it)
      * @param ?string $cspHash
+     * @param string|null $normHash HtmlNormalizer::hash() of the HTML sent (0.9.0, parked results)
      * @return bool False when the row changed meanwhile and nothing was written (no row, tags or placeholder change)
      * @throws \Throwable A failed write (deadlock victim, ...); the transaction is rolled back, nothing was changed
      * Lock conflicts: the invalidation of a committed entity change (StaleMarker, right after the
@@ -306,7 +307,8 @@ class PageRepository
         int|false|null $generation = false,
         bool $seen = false,
         ?string $configFingerprint = null,
-        ?string $cspHash = null
+        ?string $cspHash = null,
+        ?string $normHash = null
     ): bool {
         $connection = $this->connection();
         $url = $this->cutUrl($url);
@@ -343,6 +345,9 @@ class PageRepository
         $update[] = 'asset_version';
         $data['config_fingerprint'] = $configFingerprint;
         $update[] = 'config_fingerprint';
+        // 0.9.0: always replaced, like the source hash it belongs to (a parked result is matched against it).
+        $data['norm_hash'] = $normHash;
+        $update[] = 'norm_hash';
         // Kept when the submission carried no policy (not known), so that the next known one is compared with the
         // last known policy.
         if ($cspHash !== null) {
@@ -901,10 +906,14 @@ class PageRepository
      * Add URLs not known yet as "pending" placeholders. Only warmable rows make a URL known: a row the warm-up cannot
      * reach under that URL (a campaign URL's own page, a visitor-context variant) does not stand for the clean page.
      *
+     * 0.8.11: $types (url => page type, SeedPriority) is stored with the new rows, and set on a pending row of that
+     * URL that has no type yet (seeded by an older version), so the warm-up order (WARM_ORDER) takes them first.
+     *
      * @param array<string,int|null> $urls url => store id
+     * @param array<string,string> $types url => page type
      * @return int Rows added
      */
-    public function seedPending(array $urls): int
+    public function seedPending(array $urls, array $types = []): int
     {
         if ($urls === []) {
             return 0;
@@ -920,12 +929,23 @@ class PageRepository
         }
         $rows = [];
         foreach ($urls as $url => $storeId) {
+            $type = $types[(string)$url] ?? null;
             $url = $this->cutUrl((string)$url);
-            if ($url === '' || isset($known[$url])) {
+            if ($url === '') {
+                continue;
+            }
+            if (isset($known[$url])) {
+                if ($type !== null) {
+                    $connection->update(
+                        $this->table(self::TABLE),
+                        ['page_type' => $type],
+                        ['url = ?' => $url, 'state = ?' => self::STATE_PENDING, 'page_type IS NULL']
+                    );
+                }
                 continue;
             }
             $known[$url] = true;
-            $rows[] = [
+            $row = [
                 'ref' => $this->placeholderRef($url),
                 'url' => $url,
                 'path_hash' => self::pathHash($url),
@@ -933,6 +953,10 @@ class PageRepository
                 'state' => self::STATE_PENDING,
                 'warmable' => 1,
             ];
+            if ($types !== []) {
+                $row['page_type'] = $type;
+            }
+            $rows[] = $row;
         }
         $added = 0;
         foreach (array_chunk($rows, self::CHUNK) as $chunk) {
@@ -940,6 +964,24 @@ class PageRepository
         }
 
         return min($added, count($rows));
+    }
+
+    /**
+     * Pending rows that already have a page type: the ones SeedPriority typed at seed time (0.8.11, Warmer's first
+     * run of a warm-up takes them all).
+     *
+     * @return int
+     */
+    public function countTypedPending(): int
+    {
+        $connection = $this->connection();
+        $select = $connection->select()
+            ->from($this->table(self::TABLE), [new \Zend_Db_Expr('COUNT(*)')])
+            ->where('state = ?', self::STATE_PENDING)
+            ->where('warmable = ?', 1)
+            ->where('page_type IS NOT NULL');
+
+        return (int)$connection->fetchOne($select);
     }
 
     /**
@@ -1332,6 +1374,7 @@ class PageRepository
             'config_fingerprint' => $this->optionalString($row['config_fingerprint'] ?? null),
             'csp_hash' => $this->optionalString($row['csp_hash'] ?? null),
             'warm_misses' => (int)($row['warm_misses'] ?? 0),
+            'norm_hash' => $this->optionalString($row['norm_hash'] ?? null),
         ];
     }
 

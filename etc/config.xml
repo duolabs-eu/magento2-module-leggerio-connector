@@ -16,6 +16,7 @@
                 <pages_per_minute>10</pages_per_minute>
                 <rewarm_on_change>1</rewarm_on_change>
                 <auto_after_flush>1</auto_after_flush>
+                <local_route>1</local_route>
             </warmup>
             <origin>
                 <keep_on_flush>1</keep_on_flush>
@@ -42,6 +43,7 @@
                 <experiment_in_plan>1</experiment_in_plan>
             </field>
             <assets>
+                <font_subset>0</font_subset>
                 <local>1</local>
                 <retention_days>30</retention_days>
             </assets>

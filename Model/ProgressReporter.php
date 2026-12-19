@@ -25,6 +25,8 @@ class ProgressReporter
      * @param LicenceState $licenceState
      * @param AssetStats $assetStats
      * @param CopyStore $copyStore
+     * @param OriginRoute $originRoute
+     * @param OriginRoute $originRoute
      */
     public function __construct(
         private readonly PageRepository $pageRepository,
@@ -33,7 +35,8 @@ class ProgressReporter
         private readonly ApiClientInterface $apiClient,
         private readonly LicenceState $licenceState,
         private readonly AssetStats $assetStats,
-        private readonly CopyStore $copyStore
+        private readonly CopyStore $copyStore,
+        private readonly OriginRoute $originRoute
     ) {
     }
 
@@ -42,7 +45,8 @@ class ProgressReporter
      *
      * @return array{
      *     pages: array<string, int>,
-     *     warmup: array{active: bool, startedAt: string|null, total: int, done: int},
+     *     warmup: array{active: bool, startedAt: string|null, total: int, done: int, errors: int,
+     *         lastError: array{status: int, path: string, at: string, by: string|null}|null, route: string},
      *     cache: array{application: string, deviceSplit: bool},
      *     module: string,
      *     licence: array{active: bool, until: string|null},
@@ -54,7 +58,7 @@ class ProgressReporter
     {
         return [
             'pages' => $this->pageRepository->countByState(),
-            'warmup' => $this->warmupState->get(),
+            'warmup' => $this->warmupState->get() + ['route' => $this->route()],
             'cache' => [
                 'application' => $this->diagnostics->getApplication(),
                 'deviceSplit' => $this->diagnostics->getDeviceSplit() === true,
@@ -102,5 +106,19 @@ class ProgressReporter
         }
 
         return $this->apiClient->progress($payload);
+    }
+
+    /**
+     * Route of the module's own requests (OriginRoute::summary()): local, public, mixed, off or unknown.
+     *
+     * @return string
+     */
+    private function route(): string
+    {
+        try {
+            return $this->originRoute->summary()['route'];
+        } catch (\Throwable) {
+            return 'unknown';
+        }
     }
 }

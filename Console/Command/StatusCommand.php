@@ -8,10 +8,12 @@ namespace DuoLabs\LeggerioConnector\Console\Command;
 
 use DuoLabs\LeggerioConnector\Api\ApiClientInterface;
 use DuoLabs\LeggerioConnector\Model\Assets\AssetStats;
+use DuoLabs\LeggerioConnector\Model\Assets\StaticUploader;
 use DuoLabs\LeggerioConnector\Model\Config;
 use DuoLabs\LeggerioConnector\Model\CopyStore;
 use DuoLabs\LeggerioConnector\Model\DeliveryConfigWatcher;
 use DuoLabs\LeggerioConnector\Model\Diagnostics;
+use DuoLabs\LeggerioConnector\Model\OriginRoute;
 use DuoLabs\LeggerioConnector\Model\PageRepository;
 use DuoLabs\LeggerioConnector\Model\WarmupState;
 use Magento\Framework\Console\Cli;
@@ -36,6 +38,8 @@ class StatusCommand extends Command
      * @param AssetStats $assetStats
      * @param CopyStore $copyStore
      * @param DeliveryConfigWatcher $deliveryConfigWatcher
+     * @param OriginRoute $originRoute
+     * @param StaticUploader $staticUploader
      * @param string|null $name
      * @SuppressWarnings(PHPMD.ExcessiveParameterList)
      */
@@ -48,6 +52,8 @@ class StatusCommand extends Command
         private readonly AssetStats $assetStats,
         private readonly CopyStore $copyStore,
         private readonly DeliveryConfigWatcher $deliveryConfigWatcher,
+        private readonly OriginRoute $originRoute,
+        private readonly StaticUploader $staticUploader,
         ?string $name = null
     ) {
         parent::__construct($name);
@@ -187,6 +193,9 @@ class StatusCommand extends Command
                 $warmup['startedAt'] ? ', started ' . $warmup['startedAt'] : '',
                 $this->config->getWarmupPagesPerMinute()
             ));
+            foreach ($this->zeroTouchLines($warmup) as $line) {
+                $output->writeln($line);
+            }
             $assets = $this->assetStats->get();
             $output->writeln(sprintf(
                 'Local assets: %d file(s), %s, %d failed in the last pull, last cleanup %s',
@@ -252,5 +261,50 @@ class StatusCommand extends Command
         }
 
         return is_scalar($value) ? (string)$value : 'n/a';
+    }
+
+    /**
+     * 0.9.0: route of the own requests, why the shop refused the warm-up, static files sent for the render.
+     *
+     * @param array<string, mixed> $warmup WarmupState::get()
+     * @return string[]
+     */
+    private function zeroTouchLines(array $warmup): array
+    {
+        $route = $this->originRoute->summary();
+        $hosts = [];
+        foreach ($route['hosts'] as $host => $state) {
+            $hosts[] = $host . ' ' . ($state['ok']
+                    ? 'local' . ($state['insecure'] ? ' (certificate not verified)' : '')
+                    : 'public (' . (string)$state['reason'] . ')');
+        }
+        $lines = [sprintf(
+            'Warm-up route: %s%s',
+            $route['route'],
+            $hosts !== [] ? ' - ' . implode(', ', $hosts) : ''
+        )];
+        $last = $warmup['lastError'] ?? null;
+        if (is_array($last)) {
+            $lines[] = sprintf(
+                'Warm-up errors: %d in this run, last %s %s at %s%s',
+                (int)($warmup['errors'] ?? 0),
+                (int)$last['status'] === 0 ? 'no answer' : 'HTTP ' . (int)$last['status'],
+                (string)$last['path'],
+                (string)$last['at'],
+                ($last['by'] ?? null) === 'cloudflare' ? ' (Cloudflare)' : ''
+            );
+        }
+        $usage = $this->staticUploader->usage();
+        if ($usage['files'] > 0 || $usage['limit']) {
+            $lines[] = sprintf(
+                'Static files sent for the render: %d, %s (static version %s)%s',
+                $usage['files'],
+                self::bytes($usage['bytes']),
+                (string)$usage['version'],
+                $usage['limit'] ? ' - assets limit reached' : ''
+            );
+        }
+
+        return $lines;
     }
 }

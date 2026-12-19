@@ -20,7 +20,8 @@
             "last_seen_at": true,
             "config_fingerprint": true,
             "csp_hash": true,
-            "warm_misses": true
+            "warm_misses": true,
+            "norm_hash": true
         },
         "index": {
             "GREENLIGHT_PAGE_STATE_UPDATED_AT": true,
@@ -128,6 +129,25 @@
         },
         "constraint": {
             "PRIMARY": true
+        }
+    },
+    "greenlight_parked": {
+        "column": {
+            "ref": true,
+            "device": true,
+            "html": true,
+            "applied": true,
+            "norm_hash": true,
+            "config_fingerprint": true,
+            "created_at": true,
+            "asset_version": true
+        },
+        "index": {
+            "GREENLIGHT_PARKED_CREATED_AT": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "GREENLIGHT_PARKED_REF_GREENLIGHT_PAGE_REF": true
         }
     }
 }

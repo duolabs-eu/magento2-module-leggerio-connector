@@ -87,6 +87,8 @@ class PageSubmitter
     public const DECISION_SUBMIT = 'submit';
 
     public const MAX_HTML_BYTES = 5242880;
+    /** Optional abilities of this module the service may use (0.9.0). */
+    public const CAPABILITIES = ['upload_assets'];
     public const FAILURE_BACKOFF = 3600;
     public const SUBMIT_THROTTLE = 60;
     public const TRANSIENT_BACKOFF = 600;
@@ -501,6 +503,21 @@ class PageSubmitter
     }
 
     /**
+     * Normalized hash of the page as sent (0.9.0, parked results): the HTML without per-render values
+     * (HtmlNormalizer) together with its Content-Security-Policy, so a result made under another policy is never
+     * used for the page (see dropCopiesOfOtherPolicy()). Null when it cannot be computed.
+     *
+     * @param PageSnapshot $page
+     * @return string|null
+     */
+    private function normHash(PageSnapshot $page): ?string
+    {
+        $html = HtmlNormalizer::hash($page->html);
+
+        return $html === null ? null : hash('sha256', $html . "\n" . ($page->getCspHash() ?? 'csp-unknown'));
+    }
+
+    /**
      * Record the submission and call POST /__gl/api/optimize. Never throws.
      *
      * The row is recorded only while it still has the generation read for the decision (see
@@ -545,7 +562,8 @@ class PageSubmitter
                 $generation,
                 $seen,
                 $fingerprint !== '' ? $fingerprint : null,
-                $page->getCspHash()
+                $page->getCspHash(),
+                $this->normHash($page)
             );
             if (!$saved) {
                 $this->logger->debug(sprintf(
@@ -568,6 +586,11 @@ class PageSubmitter
                 $payload['csp'] = array_values($page->csp);
             }
             $payload += $this->priorityFields($page->reason, $pageType, $template, $page->assetVersion);
+            // 0.9.0: the render may ask for missing pub/static files with the upload_assets command (StaticUploader).
+            $payload['capabilities'] = self::CAPABILITIES;
+            // 0.9.0: whether the service may store and serve subsets of the shop's own fonts (default no); the
+            // field wins over the site's setting in the service, for this page.
+            $payload['fontSubset'] = $this->config->isFontSubsetAllowed();
             $result = $this->apiClient->optimize($payload);
 
             if ($result->isSuccess()) {
@@ -603,6 +626,15 @@ class PageSubmitter
                         'Leggerio: the service refused optimize (delivery_mode): the site is not set up for the'
                         . ' module in the Leggerio panel.'
                     );
+                } else {
+                    // 0.9.0: these pages used to turn "failed" without a trace (e.g. 400 invalid_csp, 413).
+                    $error = $result->getData()['error'] ?? null;
+                    $this->logger->warning(sprintf(
+                        'Leggerio: the service refused %s: HTTP %d %s; the page is marked failed.',
+                        LogUrl::strip($page->url),
+                        $status,
+                        is_string($error) ? $error : (string)$result->getError()
+                    ));
                 }
                 $this->pageRepository->markFailed($page->ref, $this->clock->now(), $hash);
             }

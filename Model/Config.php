@@ -23,12 +23,17 @@ class Config
     public const XML_PATH_PROXY_ALLOWED = 'greenlight/general/proxy_allowed';
     public const XML_PATH_CSP_EXTERNAL = 'greenlight/general/csp_external';
     public const XML_PATH_WARMUP_PAGES_PER_MINUTE = 'greenlight/warmup/pages_per_minute';
+    /** 0.9.0: the module's own requests go to the local web server (bypassing a CDN such as Cloudflare). */
+    public const XML_PATH_WARMUP_LOCAL_ROUTE = 'greenlight/warmup/local_route';
+    /** 0.9.0: address of the local web server, "host" or "host:port" (empty: 127.0.0.1, the URL's port). */
+    public const XML_PATH_WARMUP_ORIGIN_ADDRESS = 'greenlight/warmup/origin_address';
     public const XML_PATH_WARMUP_REWARM_ON_CHANGE = 'greenlight/warmup/rewarm_on_change';
     public const XML_PATH_WARMUP_AUTO_AFTER_FLUSH = 'greenlight/warmup/auto_after_flush';
     public const XML_PATH_WARMUP_HTTP_USER = 'greenlight/warmup/http_user';
     public const XML_PATH_WARMUP_HTTP_PASSWORD = 'greenlight/warmup/http_password';
     public const XML_PATH_ASSETS_LOCAL = 'greenlight/assets/local';
     public const XML_PATH_ASSETS_RETENTION_DAYS = 'greenlight/assets/retention_days';
+    public const XML_PATH_ASSETS_FONT_SUBSET = 'greenlight/assets/font_subset';
     public const XML_PATH_ORIGIN_KEEP_ON_FLUSH = 'greenlight/origin/keep_on_flush';
     public const XML_PATH_ORIGIN_STALE_MAX_HOURS = 'greenlight/origin/stale_max_hours';
     public const XML_PATH_ORIGIN_COPY_LIFETIME_HOURS = 'greenlight/origin/copy_lifetime_hours';
@@ -106,7 +111,7 @@ class Config
     /**
      * Module version reported to the service (keep in sync with composer.json).
      */
-    public const MODULE_VERSION = '0.8.10';
+    public const MODULE_VERSION = '0.9.0';
 
     /**
      * @param ScopeConfigInterface $scopeConfig
@@ -711,6 +716,9 @@ class Config
         // Only when set: a shop that never touches it keeps its fingerprint. Switching it on resends the pages without
         // "csp" (the policy is not known any more), so copies made under a known policy are replaced.
         $cspExternal = $this->isCspExternal() ? ['csp_external' => true] : [];
+        // 0.9.0, only when on (shops that never switch it keep their fingerprint): copies made with font subsets
+        // served from the service must not outlive switching it off, and the other way round.
+        $cspExternal += $this->isFontSubsetAllowed() ? ['font_subset' => true] : [];
         // Settings of Magento_Csp (mode, report URI, whitelists): they decide the policy of every page. Left out when
         // the module is not there or has no settings.
         $magentoCsp = $this->magentoCspSettingsHash();
@@ -814,6 +822,18 @@ class Config
     }
 
     /**
+     * Whether the service may store subsets of the shop's own fonts and serve them from its host (0.9.0, owner's
+     * decision 19.12.2026: off unless the shop owner switches it on, because of font licences). Sent with every
+     * optimize as "fontSubset".
+     *
+     * @return bool
+     */
+    public function isFontSubsetAllowed(): bool
+    {
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_ASSETS_FONT_SUBSET);
+    }
+
+    /**
      * Read a yes/no setting whose unset value means yes.
      *
      * @param string $path
@@ -842,5 +862,58 @@ class Config
         }
 
         return [$user, (string)$this->encryptor->decrypt($encrypted)];
+    }
+
+    /**
+     * Whether the module's own requests to this shop try the local web server first (0.9.0, default yes).
+     *
+     * @return bool
+     */
+    public function isWarmupLocalRoute(): bool
+    {
+        return $this->flagDefaultYes(self::XML_PATH_WARMUP_LOCAL_ROUTE);
+    }
+
+    /**
+     * Configured address of the local web server: [host, port|null], or null when not set or not valid.
+     *
+     * Host: an IPv4 address, a bracketed IPv6 address or a host name (Docker service); port 1-65535.
+     *
+     * @return array{0: string, 1: int|null}|null
+     */
+    public function getWarmupOriginAddress(): ?array
+    {
+        return self::parseOriginAddress((string)$this->scopeConfig->getValue(self::XML_PATH_WARMUP_ORIGIN_ADDRESS));
+    }
+
+    /**
+     * Parse "host" / "host:port" / "[v6]" / "[v6]:port"; null when empty or not valid.
+     *
+     * @param string $value
+     * @return array{0: string, 1: int|null}|null
+     */
+    public static function parseOriginAddress( // phpcs:ignore Magento2.Functions.StaticFunction -- pure helper
+        string $value
+    ): ?array {
+        $value = strtolower(trim($value));
+        if ($value === '' || strlen($value) > 255) {
+            return null;
+        }
+        if (preg_match('/^(\[[0-9a-f:.]+\])(?::(\d{1,5}))?$/D', $value, $m) === 1) {
+            $host = $m[1];
+            if (filter_var(trim($host, '[]'), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+                return null;
+            }
+        } elseif (preg_match('/^([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?$/D', $value, $m) === 1) {
+            $host = $m[1];
+        } else {
+            return null;
+        }
+        $port = isset($m[2]) && $m[2] !== '' ? (int)$m[2] : null;
+        if ($port !== null && ($port < 1 || $port > 65535)) {
+            return null;
+        }
+
+        return [$host, $port];
     }
 }

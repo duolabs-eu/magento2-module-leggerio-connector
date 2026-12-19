@@ -29,6 +29,9 @@ class ApiClient implements ApiClientInterface
     public const RESULTS_CONNECT_TIMEOUT = 5;
     public const RESULTS_TIMEOUT = 20;
     public const ACK_TIMEOUT = 10;
+    public const UPLOAD_TIMEOUT = 20;
+    public const HEADER_ASSET_URL = 'X-GL-Asset-Url';
+    public const HEADER_ASSET_SHA256 = 'X-GL-Sha256';
     public const MAX_RESULTS_LIMIT = 100;
     public const MAX_MEASUREMENTS_LIMIT = 1000;
     public const API_PREFIX = '/__gl/api';
@@ -142,6 +145,14 @@ class ApiClient implements ApiClientInterface
         if (is_array($payload['csp'] ?? null)) {
             $body['csp'] = array_values(array_filter($payload['csp'], 'is_string'));
         }
+        // 0.9.0: what the module can do for the render (upload_assets) and whether the shop's fonts may be subset.
+        $capabilities = $this->cleanList(is_array($payload['capabilities'] ?? null) ? $payload['capabilities'] : []);
+        if ($capabilities !== []) {
+            $body['capabilities'] = $capabilities;
+        }
+        if (is_bool($payload['fontSubset'] ?? null)) {
+            $body['fontSubset'] = $payload['fontSubset'];
+        }
 
         return $this->request(
             'POST',
@@ -171,7 +182,7 @@ class ApiClient implements ApiClientInterface
     /**
      * @inheritDoc
      */
-    public function ack(array $ids, array $commands = []): ApiResult
+    public function ack(array $ids, array $commands = [], array $commandResults = []): ApiResult
     {
         $ids = $this->cleanList($ids);
         $commands = $this->cleanList($commands);
@@ -185,8 +196,51 @@ class ApiClient implements ApiClientInterface
         if ($commands !== []) {
             $body['commands'] = $commands;
         }
+        $results = array_intersect_key($commandResults, array_flip($commands));
+        if ($results !== []) {
+            $body['commandResults'] = $results;
+        }
 
         return $this->request('POST', '/results/ack', $body, self::ACK_TIMEOUT);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function uploadAsset(string $url, string $contentType, string $body): ApiResult
+    {
+        try {
+            if (!$this->config->isConfigured()) {
+                return ApiResult::failure('Service URL or API key is not configured.');
+            }
+            $client = $this->clientFactory->create();
+            $this->prepare($client, self::UPLOAD_TIMEOUT, self::TIMEOUT);
+            $gzip = gzencode($body, 6);
+            $client->setHeaders([
+                self::HEADER_KEY => $this->config->getApiKey(),
+                self::HEADER_CONSENT => $this->consentHeader(),
+                'Content-Type' => $contentType,
+                'Content-Encoding' => 'gzip',
+                'Accept' => 'application/json',
+                self::HEADER_ASSET_URL => $url,
+                self::HEADER_ASSET_SHA256 => hash('sha256', $body),
+            ]);
+            // PUT (agreed with the service, 19.12.2026): the client has no put(); the method is overridden on post().
+            $client->setOption(CURLOPT_CUSTOMREQUEST, 'PUT');
+            $client->post($this->config->getServiceUrl() . self::API_PREFIX . '/assets', $gzip === false ? $body : $gzip);
+            $status = (int)$client->getStatus();
+            $data = json_decode((string)$client->getBody(), true);
+            $data = is_array($data) ? $data : [];
+            if ($status < 200 || $status >= 300) {
+                $code = is_string($data['error'] ?? null) ? ' ' . $data['error'] : '';
+
+                return ApiResult::failure(sprintf('HTTP %d%s', $status, $code), $status, $data);
+            }
+
+            return ApiResult::ok($status, $data);
+        } catch (\Throwable $e) {
+            return ApiResult::failure($e->getMessage());
+        }
     }
 
     /**

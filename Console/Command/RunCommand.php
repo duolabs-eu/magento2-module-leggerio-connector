@@ -87,11 +87,12 @@ class RunCommand extends Command
         }
         $pull = $this->resultsPuller->pull();
         $output->writeln(sprintf(
-            'Pull: results %d, stored %d, failed %d, dropped (stale) %d, acknowledged %d, progress report %s',
+            'Pull: results %d, stored %d, failed %d, dropped %d%s, acknowledged %d, progress report %s',
             $pull['received'],
             $pull['stored'],
             $pull['failed'],
             $pull['dropped'],
+            ResultsPuller::droppedReasons($pull['droppedBy'] ?? []),
             $pull['acked'],
             $pull['progress'] ? 'sent' : 'not sent'
         ));

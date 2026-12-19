@@ -66,9 +66,20 @@ interface ApiClientInterface
      *
      * @param string[] $ids Result ids
      * @param string[] $commands Command ids
+     * @param array<string, array<string, mixed>> $commandResults 0.9.0: outcome per command id (upload_assets)
      * @return ApiResult {acked, commands}
      */
-    public function ack(array $ids, array $commands = []): ApiResult;
+    public function ack(array $ids, array $commands = [], array $commandResults = []): ApiResult;
+
+    /**
+     * PUT /__gl/api/assets (0.9.0): one file of the shop's pub/static, for the render only (upload_assets command)
+     *
+     * @param string $url The file's URL as the shop serves it (as the command listed it)
+     * @param string $contentType
+     * @param string $body File content
+     * @return ApiResult 200/201 stored; 4xx refused (too large, type, not asked for)
+     */
+    public function uploadAsset(string $url, string $contentType, string $body): ApiResult;
 
     /**
      * POST /__gl/api/progress (origin delivery)

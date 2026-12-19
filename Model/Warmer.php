@@ -50,6 +50,13 @@ class Warmer
     public const LOCK_NAME = 'greenlight_warm';
     public const TIME_BUDGET = 40.0;
     /**
+     * 0.8.11: the first run of a warm-up requests at least this many pages, whatever Pages per Minute says (home
+     * page, one category, one product: SeedPriority), or as many as there are typed pending rows (several store
+     * views: a home page each), at most FIRST_RUN_MAX; later runs use the setting.
+     */
+    public const FIRST_RUN_PAGES = 3;
+    public const FIRST_RUN_MAX = 20;
+    /**
      * Back-off for a page answered "no-tags" (page cache hit without cache tags, nothing sent): requesting it
      * again before the page cache entry expires gives the same answer, so it waits this long before the next warm-up
      * request and does not keep the warm-up from finishing meanwhile.
@@ -67,6 +74,14 @@ class Warmer
      * short first no-feedback step must not end it before the purged pages are rendered.
      */
     public const QUEUE_DUE_WITHIN = 300;
+    /**
+     * 0.9.0: a page the shop refuses (401/403/429 after the local route, e.g. Cloudflare in front of the shop) is not
+     * marked failed: it waits this long and is requested again; the run stops after BLOCKED_STOP such answers in a
+     * row so a refusing shop gets only a few requests per run.
+     */
+    public const BLOCKED_RETRY_AFTER = 1800;
+    public const BLOCKED_STOP = 3;
+    public const BLOCKED_STATUSES = [401, 403, 429];
 
     /**
      * Pages answered "no-tags" in the current run (logged once per run, not per page).
@@ -88,6 +103,25 @@ class Warmer
      * @var int
      */
     private int $foreignHost = 0;
+
+    /**
+     * Pages refused by the shop (401/403/429) in the current run, and how many of them in a row.
+     *
+     * @var int
+     */
+    private int $blocked = 0;
+
+    /**
+     * @var int
+     */
+    private int $blockedInRow = 0;
+
+    /**
+     * First refusal of the current run: status, route and whether Cloudflare answered (one log line per run).
+     *
+     * @var array{status: int, route: string, cloudflare: bool}|null
+     */
+    private ?array $blockedFirst = null;
 
     /**
      * @param Config $config
@@ -165,6 +199,10 @@ class Warmer
         $start = $this->clock->monotonic();
         $state = $this->warmupState->get();
         $includeStale = $this->config->isRewarmOnChange() || $state['active'];
+        if ($state['active'] && $state['done'] === 0 && $limit < self::FIRST_RUN_MAX) {
+            $typed = min(self::FIRST_RUN_MAX, $this->pageRepository->countTypedPending());
+            $limit = max($limit, self::FIRST_RUN_PAGES, $typed);
+        }
         $seenSince = $this->clock->now() - $this->config->getCleanupDays() * 86400;
         $rows = $this->pageRepository->fetchWarmBatch($limit, $includeStale, $seenSince);
         if ($rows === []) {
@@ -187,7 +225,13 @@ class Warmer
         $this->noTags = 0;
         $this->pathIgnored = 0;
         $this->foreignHost = 0;
+        $this->blocked = 0;
+        $this->blockedInRow = 0;
+        $this->blockedFirst = null;
         foreach ($rows as $row) {
+            if ($this->blockedInRow >= self::BLOCKED_STOP) {
+                break;
+            }
             if (!StoreHosts::hasHost((string)$row['url'], $hosts)) {
                 $this->removeForeign($row);
                 continue;
@@ -220,6 +264,21 @@ class Warmer
                 . ' requests them again in %d min.',
                 $this->noTags,
                 intdiv(self::NO_TAGS_RETRY_AFTER, 60)
+            ));
+        }
+
+        if ($this->blocked > 0 && $this->blockedFirst !== null) {
+            $this->logger->warning(sprintf(
+                'Leggerio: the shop refuses warm-up requests: HTTP %d%s (%s route); %d page(s) wait %d min and are'
+                . ' requested again, not marked failed.%s',
+                $this->blockedFirst['status'],
+                $this->blockedFirst['cloudflare'] ? ' from Cloudflare' : '',
+                $this->blockedFirst['route'],
+                $this->blocked,
+                intdiv(self::BLOCKED_RETRY_AFTER, 60),
+                $this->blockedFirst['route'] === 'public'
+                    ? ' The local web server cannot be used (see "Warm Up Through the Local Web Server").'
+                    : ''
             ));
         }
 
@@ -281,7 +340,7 @@ class Warmer
      * Update the warmed row from the shop's answer.
      *
      * @param array<string,mixed> $row
-     * @param array{status:int,headers:array<string,string>,error:string|null} $response
+     * @param array{status:int,headers:array<string,string>,error:string|null,route?:string} $response
      * @return void
      */
     public function apply(array $row, array $response): void
@@ -290,6 +349,13 @@ class Warmer
         $placeholder = $this->pageRepository->isPlaceholder($ref);
         $status = $response['status'];
 
+        $by = PageFetcher::isCloudflare($response['headers']) ? 'cloudflare' : null;
+        if ($status !== 200 && $status !== 404 && $status !== 410) {
+            $this->recordError($status, (string)$row['url'], $by);
+        }
+        if ($status === 200) {
+            $this->blockedInRow = 0;
+        }
         if ($status === 0 || $status >= 500) {
             $this->logger->warning(sprintf(
                 'Leggerio: warm-up request to %s failed: %s',
@@ -330,6 +396,19 @@ class Warmer
                 $status
             ));
             $this->pageRepository->markGoneAtGeneration($ref, $this->clock->now(), (int)($row['generation'] ?? 0));
+
+            return;
+        }
+        if (in_array($status, self::BLOCKED_STATUSES, true)) {
+            // 0.9.0: refused by the shop (a CDN or firewall in front of it): not the page's fault, so not "failed".
+            $this->blocked++;
+            $this->blockedInRow++;
+            $this->blockedFirst ??= [
+                'status' => $status,
+                'route' => (string)($response['route'] ?? 'public'),
+                'cloudflare' => $by !== null,
+            ];
+            $this->pageRepository->deferWarmup($ref, self::BLOCKED_RETRY_AFTER);
 
             return;
         }
@@ -459,5 +538,22 @@ class Warmer
             return;
         }
         $this->pageRepository->recordWarmMiss($ref, $misses, self::NO_FEEDBACK_BACKOFF[$misses - 1]);
+    }
+
+    /**
+     * Count a page whose request did not give the page (progress report); never fails the warm-up.
+     *
+     * @param int $status
+     * @param string $url
+     * @param string|null $by
+     * @return void
+     */
+    private function recordError(int $status, string $url, ?string $by): void
+    {
+        try {
+            $this->warmupState->recordError($status, $url, $by);
+        } catch (\Throwable $e) {
+            $this->logger->info('Leggerio: cannot record a warm-up error: ' . $e->getMessage());
+        }
     }
 }

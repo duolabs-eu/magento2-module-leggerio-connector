@@ -44,13 +44,15 @@ class PullCommand extends Command
     {
         $report = $this->resultsPuller->pull();
         $output->writeln(sprintf(
-            'Batches: %d, results: %d, stored: %d, failed: %d, dropped (stale): %d, acknowledged: %d',
+            'Batches: %d, results: %d, stored: %d, failed: %d, dropped: %d%s, acknowledged: %d%s',
             $report['batches'],
             $report['received'],
             $report['stored'],
             $report['failed'],
             $report['dropped'],
-            $report['acked']
+            ResultsPuller::droppedReasons($report['droppedBy'] ?? []),
+            $report['acked'],
+            ($report['promoted'] ?? 0) > 0 ? sprintf(', parked copies used: %d', $report['promoted']) : ''
         ));
         foreach ($report['commands'] as $command) {
             $output->writeln('Command: ' . $command);

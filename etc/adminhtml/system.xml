@@ -203,6 +203,20 @@
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <comment>After Flush Magento Cache / Flush Cache Storage all known pages are requested again.</comment>
                 </field>
+                <field id="local_route" translate="label comment" type="select" sortOrder="34" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Warm Up Through the Local Web Server</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Yes: the warm-up, the sitemap import and the Varnish priming connect to this server's own web server (same address, host name and HTTPS), so a CDN or firewall in front of the shop (Cloudflare) cannot block them. If the local web server does not answer as this shop, the public address is used as before.</comment>
+                </field>
+                <field id="origin_address" translate="label comment" type="text" sortOrder="36" showInDefault="1"
+                    showInWebsite="0" showInStore="0">
+                    <label>Local Web Server Address</label>
+                    <depends>
+                        <field id="local_route">1</field>
+                    </depends>
+                    <comment>Only when the web server is not on this machine (Docker, Kubernetes): host or IP with an optional port, e.g. nginx or 10.0.0.5:443. Leave empty for 127.0.0.1. The certificate is checked unless the address is this machine or a private IP address (e.g. 10.0.0.5); for a host name it must be valid for the shop's domain, otherwise the public address is used.</comment>
+                </field>
                 <field id="http_user" translate="label comment" type="text" sortOrder="40" showInDefault="1"
                     showInWebsite="0" showInStore="0">
                     <label>HTTP Auth User (password-protected shops)</label>
@@ -222,6 +236,12 @@
                     <label>Store Optimized Images and Fonts Locally</label>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <comment>Yes: optimized images (WebP) and fonts are downloaded into pub/media/greenlight when a copy is stored and served from the shop's media URL. No: they load from the service, as in version 0.2.</comment>
+                </field>
+                <field id="font_subset" translate="label comment" type="select" sortOrder="15" showInDefault="1"
+                    showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Font Subsets from the Leggerio Server</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>The shop's fonts will be stored and served from the Leggerio server. Enable only if your font licences allow it.</comment>
                 </field>
                 <field id="retention_days" translate="label comment" type="text" sortOrder="20" showInDefault="1"
                     showInWebsite="0" showInStore="0" canRestore="1">

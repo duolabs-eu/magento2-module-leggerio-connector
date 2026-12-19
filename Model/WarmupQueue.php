@@ -16,6 +16,10 @@ use Psr\Log\LoggerInterface;
  * URLs whose host is not a host of a store view (StoreHosts) are not added: the warm-up would only remove them
  * again. When the hosts cannot be read, URLs are added as before (the warm-up does not run without them).
  * "resubmit_all" only marks rows stale; the warm-up (Warmer) removes the rows of other hosts instead of sending them.
+ *
+ * 0.8.11: new rows get a page type where one is known before rendering (SeedPriority: home pages, one category, one
+ * product), and the sitemap seed always includes the home page of each store view, so the first warm-up run starts
+ * with them.
  */
 class WarmupQueue
 {
@@ -27,6 +31,7 @@ class WarmupQueue
      * @param StoreManagerInterface $storeManager
      * @param LoggerInterface $logger
      * @param StoreHosts $storeHosts
+     * @param SeedPriority $seedPriority
      */
     public function __construct(
         private readonly PageRepository $pageRepository,
@@ -35,12 +40,14 @@ class WarmupQueue
         private readonly WarmupState $warmupState,
         private readonly StoreManagerInterface $storeManager,
         private readonly LoggerInterface $logger,
-        private readonly StoreHosts $storeHosts
+        private readonly StoreHosts $storeHosts,
+        private readonly SeedPriority $seedPriority
     ) {
     }
 
     /**
-     * Sitemap URLs of all active store views (store base URLs for store views without a sitemap) as "pending".
+     * Sitemap URLs of all active store views (store base URLs for store views without a sitemap) as "pending";
+     * the home page of every active store view is added too (0.8.11: warmed first, see SeedPriority).
      *
      * @return int Pages added
      */
@@ -57,7 +64,7 @@ class WarmupQueue
             $urls[$url] = null;
         }
 
-        return $this->seed($urls);
+        return $this->seed($this->withHomePages($urls));
     }
 
     /**
@@ -133,6 +140,41 @@ class WarmupQueue
     }
 
     /**
+     * The home page of each active store view first, unless the URLs already hold it (scheme and trailing slash
+     * ignored); in the scheme the URLs use for that host (the base link URL is the unsecure one).
+     *
+     * @param array<string,int|null> $urls
+     * @return array<string,int|null>
+     */
+    private function withHomePages(array $urls): array
+    {
+        $known = [];
+        $schemes = [];
+        foreach (array_keys($urls) as $url) {
+            $url = (string)$url;
+            $known[rtrim(SeedPriority::schemeless($url), '/')] = true;
+            if (preg_match('~^(https?)://([^/?#]+)~i', $url, $m)) {
+                $schemes[strtolower($m[2])] ??= strtolower($m[1]);
+            }
+        }
+        $homes = [];
+        foreach (array_keys($this->seedPriority->homeUrls()) as $home) {
+            $home = (string)$home;
+            $key = rtrim(SeedPriority::schemeless($home), '/');
+            if (isset($known[$key])) {
+                continue;
+            }
+            $known[$key] = true;
+            if (preg_match('~^https?://([^/?#]+)~i', $home, $m) && isset($schemes[strtolower($m[1])])) {
+                $home = $schemes[strtolower($m[1])] . substr($home, (int)strpos($home, '://'));
+            }
+            $homes[$home] = null;
+        }
+
+        return $homes + $urls;
+    }
+
+    /**
      * Add the URLs on store hosts as pending pages and start the warm-up progress.
      *
      * @param array<string,int|null> $urls
@@ -148,7 +190,10 @@ class WarmupQueue
                 ARRAY_FILTER_USE_KEY
             );
         }
-        $added = $this->pageRepository->seedPending($urls);
+        $added = $this->pageRepository->seedPending(
+            $urls,
+            $urls === [] ? [] : $this->seedPriority->types(array_map('strval', array_keys($urls)))
+        );
         if ($added > 0) {
             $this->warmupState->start($added);
         }

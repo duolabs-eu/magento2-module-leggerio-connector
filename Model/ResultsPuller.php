@@ -72,6 +72,7 @@ class ResultsPuller
      * @param StaticContentMigrator $staticContent
      * @param PageRemover $pageRemover
      * @param VarnishPrimer $varnishPrimer
+     * @param ParkedRepository $parkedRepository
      * @SuppressWarnings(PHPMD.ExcessiveParameterList)
      */
     public function __construct(
@@ -93,7 +94,8 @@ class ResultsPuller
         private readonly DeliveryConfigWatcher $deliveryConfigWatcher,
         private readonly StaticContentMigrator $staticContent,
         private readonly PageRemover $pageRemover,
-        private readonly VarnishPrimer $varnishPrimer
+        private readonly VarnishPrimer $varnishPrimer,
+        private readonly ParkedRepository $parkedRepository
     ) {
     }
 
@@ -112,11 +114,29 @@ class ResultsPuller
     private array $assets = [];
 
     /**
+     * 0.9.0: why the last processItem() call dropped its result (set with every "dropped").
+     *
+     * Reasons: bad_item (malformed), row_gone, source_hash (the page was sent again since), stale (invalidated since),
+     * fingerprint (sent under other delivery settings), invalid_url (the service refused the URL; the row is removed),
+     * no_html (no device or HTML), changed (invalidated or sent again while the result was being stored), parked
+     * (invalidated since, kept aside for a new submission with the same content: promoteParked()).
+     *
+     * @var string
+     */
+    private string $dropReason = '';
+
+    /** 0.9.0: parked results are kept at most this long (s). */
+    public const PARK_TTL = 86400;
+    /** Parked results looked at per pull. */
+    private const PARK_BATCH = 200;
+
+    /**
      * Pull optimization results and commands from the service and store the copies; returns a report.
      *
      * @return array{
      *     batches: int, received: int, stored: int, dropped: int, failed: int, unlicensed: int, acked: int,
-     *     commands: string[], errors: string[], progress: bool, maintenance: string|null,
+     *     promoted: int, droppedBy: array<string, int>, commands: string[], errors: string[], progress: bool,
+     *     maintenance: string|null,
      *     assets: array{pages: int, files: int, downloaded: int, bytes: int, reused: int, failed: int, skipped: int},
      *     licence: array{active: bool, until: string|null, reason: string|null}
      * }
@@ -131,7 +151,8 @@ class ResultsPuller
         ];
         $report = [
             'batches' => 0, 'received' => 0, 'stored' => 0, 'dropped' => 0, 'failed' => 0, 'unlicensed' => 0,
-            'acked' => 0, 'commands' => [], 'errors' => [], 'progress' => false, 'maintenance' => null,
+            'acked' => 0, 'promoted' => 0, 'droppedBy' => [], 'commands' => [], 'errors' => [], 'progress' => false,
+            'maintenance' => null,
             'assets' => $this->assets, 'licence' => ['active' => false, 'until' => null, 'reason' => null],
         ];
         if (!$this->config->isOriginActive() || !$this->config->isConfigured()) {
@@ -170,20 +191,29 @@ class ResultsPuller
                     continue;
                 }
                 $report[$outcome]++;
+                if ($outcome === 'dropped') {
+                    $report['droppedBy'][$this->dropReason] = ($report['droppedBy'][$this->dropReason] ?? 0) + 1;
+                }
                 if (is_string($item['id'] ?? null) && $item['id'] !== '') {
                     $ids[] = $item['id'];
                 }
             }
             $commandIds = [];
+            $commandResults = [];
             foreach ($commands as $command) {
+                $outcome = null;
                 try {
                     $report['commands'][] = $this->commandExecutor->execute($command);
+                    $outcome = $this->commandExecutor->lastResult();
                 } catch (\Throwable $e) {
                     $this->logger->error('Leggerio: command failed: ' . $e->getMessage(), ['exception' => $e]);
                     $report['commands'][] = 'command failed: ' . $e->getMessage();
                 }
                 if (is_string($command['id'] ?? null) && $command['id'] !== '') {
                     $commandIds[] = $command['id'];
+                    if ($outcome !== null) {
+                        $commandResults[$command['id']] = $outcome;
+                    }
                 }
             }
             if ($purge !== []) {
@@ -194,7 +224,7 @@ class ResultsPuller
             $report['batches']++;
 
             if ($ids !== [] || $commandIds !== []) {
-                $ack = $this->apiClient->ack($ids, $commandIds);
+                $ack = $this->apiClient->ack($ids, $commandIds, $commandResults);
                 if (!$ack->isSuccess()) {
                     $report['errors'][] = 'ack: ' . $ack->getError();
                     break;
@@ -208,6 +238,13 @@ class ResultsPuller
             }
         }
 
+        if ($this->licenceState->isActive()) {
+            $promoted = $this->promoteParked();
+            $report['promoted'] = count($promoted);
+            if ($promoted !== [] && $this->varnishPurger->purgePages(array_keys($promoted)) !== []) {
+                $purged += $promoted;
+            }
+        }
         if ($purged !== []) {
             try {
                 // Within the pull's own budget: pull and priming together never exceed TIME_BUDGET.
@@ -218,6 +255,22 @@ class ResultsPuller
             } catch (\Throwable $e) {
                 $this->logger->info('Leggerio: putting optimized pages back into Varnish failed: ' . $e->getMessage());
             }
+        }
+        $kept = array_diff_key($report['droppedBy'], ['invalid_url' => true, 'parked' => true]);
+        if ($kept !== []) {
+            // 0.9.0 (site 11): results the service delivered and the module did not keep used to vanish without a
+            // trace.
+            ksort($kept);
+            $this->logger->notice(sprintf(
+                'Leggerio: %d optimized page(s) from the service were not stored: %s (the page changed or was sent'
+                . ' again after it was submitted; it is sent again with its current content).',
+                array_sum($kept),
+                implode(', ', array_map(
+                    static fn (string $reason, int $count): string => $reason . ' ' . $count,
+                    array_keys($kept),
+                    $kept
+                ))
+            ));
         }
         if ($this->invalidUrlRemoved > 0) {
             $this->logger->notice(sprintf(
@@ -404,22 +457,29 @@ class ResultsPuller
         if (!is_string($item['id'] ?? null) || $item['id'] === ''
             || !is_string($ref) || $ref === '' || !is_string($sourceHash) || $sourceHash === ''
         ) {
-            return 'dropped';
+            return $this->drop('bad_item');
         }
         try {
             $row = $this->pageRepository->get($ref);
             // Only the answer to the submit that is on record: the page may have been invalidated (stale)
             // or submitted again in the meantime, and then this result describes outdated content.
-            if ($row === null || $row['source_hash'] !== $sourceHash
-                || $row['state'] === PageRepository::STATE_STALE
-            ) {
-                return 'dropped';
+            if ($row === null) {
+                return $this->drop('row_gone');
+            }
+            if ($row['source_hash'] !== $sourceHash) {
+                return $this->drop('source_hash');
+            }
+            // 0.9.0: a result for a page invalidated since is kept aside (parked) when its HTML's normalized hash is
+            // known; it becomes the copy if the page, rendered again, has the same content (promoteParked()).
+            $park = $row['state'] === PageRepository::STATE_STALE;
+            if ($park && (isset($item['error']) || ($row['norm_hash'] ?? null) === null)) {
+                return $this->drop('stale');
             }
             // Sent under other delivery settings (e.g. the old service URL): the copy may embed the old service host.
             $fingerprint = $this->config->getDeliveryFingerprint();
             $sentUnder = $row['config_fingerprint'] ?? null;
             if (is_string($sentUnder) && $sentUnder !== '' && $fingerprint !== '' && $sentUnder !== $fingerprint) {
-                return 'dropped';
+                return $this->drop('fingerprint');
             }
             $now = $this->clock->now();
             $generation = (int)($row['generation'] ?? 0);
@@ -427,7 +487,7 @@ class ResultsPuller
                 $this->pageRemover->remove($ref);
                 $this->invalidUrlRemoved++;
 
-                return 'dropped';
+                return $this->drop('invalid_url');
             }
             if (isset($item['error'])) {
                 $this->logger->info(sprintf(
@@ -436,20 +496,50 @@ class ResultsPuller
                     is_string($item['error']) ? $item['error'] : 'error',
                     is_string($item['message'] ?? null) ? $item['message'] : ''
                 ));
-                return $this->pageRepository->markFailedIfCurrent($ref, $now, $sourceHash, $generation)
+                if ($this->pageRepository->markFailedIfCurrent($ref, $now, $sourceHash, $generation)) {
+                    return 'failed';
+                }
+                // MySQL counts changed rows: the other device's error in the same second already left the row
+                // exactly so. Only a newer submission or an invalidation is "changed".
+                $current = $this->pageRepository->get($ref);
+
+                return $current !== null && $current['source_hash'] === $sourceHash
+                    && (int)($current['generation'] ?? 0) === $generation
+                    && $current['state'] === PageRepository::STATE_FAILED
                     ? 'failed'
-                    : 'dropped';
+                    : $this->drop('changed');
             }
             $device = $this->deviceDetector->normalize($item['device'] ?? null);
             $html = $item['html'] ?? null;
             if ($device === null || !is_string($html) || $html === '') {
-                return 'dropped';
+                return $this->drop('no_html');
             }
             $applied = is_array($item['applied'] ?? null)
                 ? array_values(array_filter($item['applied'], 'is_string'))
                 : [];
             // Slow (downloads): an invalidation may happen meanwhile, the claim below notices it.
             $html = $this->localizeAssets($html, isset($row['store_id']) ? (int)$row['store_id'] : null);
+            if ($park) {
+                try {
+                    $this->parkedRepository->park(
+                        $ref,
+                        $device,
+                        $html,
+                        $applied,
+                        (string)$row['norm_hash'],
+                        $fingerprint !== '' ? $fingerprint : null,
+                        $now,
+                        $row['asset_version'] ?? null
+                    );
+                } catch (\Throwable $e) {
+                    // Never worse than before parking existed: the result is dropped and acked, not redelivered.
+                    $this->logger->warning('Leggerio: cannot park a result: ' . $e->getMessage());
+
+                    return $this->drop('stale');
+                }
+
+                return $this->drop('parked');
+            }
             $assetVersion = null;
             try {
                 $claimed = $this->pageRepository->claimResult(
@@ -488,7 +578,7 @@ class ResultsPuller
                 throw $e;
             }
             if (!$claimed) {
-                return 'dropped';
+                return $this->drop('changed');
             }
             // A request refilling the fast layer before the commit still saw the previous copy row, passed its check
             // and may have written the previous copy. Dropping the entry after the commit is always safe: the next
@@ -518,5 +608,126 @@ class ResultsPuller
         }
 
         return array_values(array_filter($value, 'is_array'));
+    }
+
+    /**
+     * Store parked results as the copies of their page's new submission when it has the same content.
+     *
+     * Only pages sent again since (state "submitted"): the normalized hash of the new submission must equal the one
+     * the parked result was made from, the device must not have a copy of the new submission yet (a newer result
+     * wins) and the delivery settings must be the same. Stored like a result of the new submission (claimResult():
+     * same source hash and generation, so an invalidation meanwhile wins). Anything else is thrown away; parked
+     * results older than PARK_TTL go too. Never throws.
+     *
+     * @return array<string, true> Refs that got a copy
+     */
+    private function promoteParked(): array
+    {
+        $promoted = [];
+        try {
+            $now = $this->clock->now();
+            $this->parkedRepository->deleteOlderThan($now - self::PARK_TTL);
+            $fingerprint = $this->config->getDeliveryFingerprint();
+            foreach ($this->parkedRepository->resubmitted(self::PARK_BATCH) as $parked) {
+                $ref = $parked['ref'];
+                $device = $parked['device'];
+                $html = $parked['html'];
+                $sourceHash = $parked['page_source_hash'];
+                $usable = $html !== null && $sourceHash !== null
+                    && $parked['page_norm_hash'] === $parked['norm_hash']
+                    && !in_array($device, $parked['page_devices_ready'], true)
+                    && $parked['config_fingerprint'] === ($fingerprint !== '' ? $fingerprint : null)
+                    // Static signing off: the URLs (and so the hash) do not show a redeploy (security note b).
+                    && ($parked['asset_version'] ?? null) === ($parked['page_asset_version'] ?? null);
+                $this->parkedRepository->delete($ref, $device);
+                if (!$usable) {
+                    continue;
+                }
+                $assetVersion = null;
+                try {
+                    $claimed = $this->pageRepository->claimResult(
+                        $ref,
+                        (string)$sourceHash,
+                        $parked['page_generation'],
+                        function (array $current) use (
+                            $ref,
+                            $device,
+                            $html,
+                            $sourceHash,
+                            $parked,
+                            $now,
+                            &$assetVersion
+                        ): void {
+                            if (in_array($device, $current['devices_ready'] ?? [], true)) {
+                                // A result of the new submission was stored meanwhile (another pull): it wins.
+                                throw new \DomainException('newer copy');
+                            }
+                            $this->pageRepository->markDeviceReady($ref, $device, $now, true, $current);
+                            $assetVersion = $current['asset_version'] ?? null;
+                            $this->copyStore->storeInTable(
+                                $ref,
+                                $device,
+                                (string)$html,
+                                (string)$sourceHash,
+                                $parked['applied'],
+                                $assetVersion,
+                                $now,
+                                $parked['config_fingerprint']
+                            );
+                        }
+                    );
+                } catch (\DomainException) {
+                    $claimed = false;
+                }
+                $this->copyStore->forgetFast($ref, $device);
+                if ($claimed) {
+                    $promoted[$ref] = true;
+                    $this->staticContent->record((string)$html, is_string($assetVersion) ? $assetVersion : null);
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->logger->warning('Leggerio: cannot use parked results: ' . $e->getMessage());
+        }
+        if ($promoted !== []) {
+            $this->logger->info(sprintf(
+                'Leggerio: %d page(s) got their optimized copy back after a cache clean (same content as before).',
+                count($promoted)
+            ));
+        }
+
+        return $promoted;
+    }
+
+    /**
+     * Record why a result is dropped; returns "dropped".
+     *
+     * @param string $reason
+     * @return string
+     */
+    private function drop(string $reason): string
+    {
+        $this->dropReason = $reason;
+
+        return 'dropped';
+    }
+
+    /**
+     * " (stale 3, source_hash 1)" for a report's droppedBy, "" when empty (CLI output).
+     *
+     * @param array<string, int> $droppedBy
+     * @return string
+     */
+    public static function droppedReasons(array $droppedBy): string // phpcs:ignore Magento2.Functions.StaticFunction
+    {
+        if ($droppedBy === []) {
+            return '';
+        }
+        ksort($droppedBy);
+        $parts = [];
+        foreach ($droppedBy as $reason => $count) {
+            $parts[] = $reason . ' ' . $count;
+        }
+
+        return ' (' . implode(', ', $parts) . ')';
     }
 }

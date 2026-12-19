@@ -41,6 +41,8 @@
         <!-- 0.8.1: warm-ups in a row answered without feedback (Varnish); reset by a submission (Warmer). -->
         <column xsi:type="smallint" name="warm_misses" unsigned="true" nullable="false" identity="false" default="0"
             comment="Warm-ups in a Row Without Feedback"/>
+        <column xsi:type="char" name="norm_hash" nullable="true" length="64"
+            comment="SHA-256 of the submitted HTML without form keys and random ids (HtmlNormalizer, 0.9.0)"/>
         <constraint xsi:type="primary" referenceId="PRIMARY">
             <column name="ref"/>
         </constraint>
@@ -103,6 +105,29 @@
     </table>
     <!-- Content hashes of the static files stored copies refer to, per static content version (StaticContentMigrator):
          a deployment that changes no referenced file keeps the copies. -->
+    <table name="greenlight_parked" resource="default" engine="innodb"
+        comment="Greenlight Results That Arrived After Their Page Was Invalidated (0.9.0)">
+        <column xsi:type="varchar" name="ref" nullable="false" length="128" comment="Page Ref"/>
+        <column xsi:type="varchar" name="device" nullable="false" length="16" comment="mobile|desktop"/>
+        <column xsi:type="mediumblob" name="html" nullable="false" comment="Optimized HTML, zlib-compressed"/>
+        <column xsi:type="text" name="applied" nullable="true" comment="Applied Optimizations (JSON list)"/>
+        <column xsi:type="char" name="norm_hash" nullable="false" length="64"
+            comment="Normalized Hash of the HTML the Result Was Made From"/>
+        <column xsi:type="varchar" name="config_fingerprint" nullable="true" length="64"
+            comment="Delivery Settings Fingerprint When Parked"/>
+        <column xsi:type="varchar" name="asset_version" nullable="true" length="64"
+            comment="Static Content Version of the Submission It Was Made From"/>
+        <column xsi:type="datetime" name="created_at" nullable="false" comment="Parked At (UTC)"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="ref"/>
+            <column name="device"/>
+        </constraint>
+        <constraint xsi:type="foreign" referenceId="GREENLIGHT_PARKED_REF_GREENLIGHT_PAGE_REF" table="greenlight_parked"
+            column="ref" referenceTable="greenlight_page" referenceColumn="ref" onDelete="CASCADE"/>
+        <index referenceId="GREENLIGHT_PARKED_CREATED_AT" indexType="btree">
+            <column name="created_at"/>
+        </index>
+    </table>
     <table name="greenlight_static_hash" resource="default" engine="innodb" charset="utf8mb4" collation="utf8mb4_bin"
         comment="Greenlight Static File Hashes per Static Version">
         <column xsi:type="varchar" name="asset_version" nullable="false" length="64" comment="Static Content Version"/>
