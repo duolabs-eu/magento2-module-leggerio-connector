@@ -8,6 +8,7 @@ namespace DuoLabs\LeggerioConnector\Model;
 
 use DuoLabs\LeggerioConnector\Model\Licence\LicenceState;
 use Magento\Framework\Lock\LockManagerInterface;
+use Magento\Framework\App\MaintenanceMode;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -55,6 +56,14 @@ class Warmer
      * views: a home page each), at most FIRST_RUN_MAX; later runs use the setting.
      */
     public const FIRST_RUN_PAGES = 3;
+    /**
+     * 0.9.1 (owner: a result within minutes of the install): during the shop's first warm-up a run requests up to
+     * this many pages while the shop answers fast, i.e. the 95th percentile of this run's response times stays at or
+     * under FAST_RESPONSE seconds; once it does not, the run stops at Pages per Minute. Later warm-ups use the
+     * setting only.
+     */
+    public const FIRST_WARMUP_PAGES = 30;
+    public const FAST_RESPONSE = 1.0;
     public const FIRST_RUN_MAX = 20;
     /**
      * Back-off for a page answered "no-tags" (page cache hit without cache tags, nothing sent): requesting it
@@ -152,7 +161,8 @@ class Warmer
         private readonly LoggerInterface $logger,
         private readonly VarnishPurger $varnishPurger,
         private readonly StoreHosts $storeHosts,
-        private readonly PageRemover $pageRemover
+        private readonly PageRemover $pageRemover,
+        private readonly MaintenanceMode $maintenanceMode
     ) {
     }
 
@@ -172,6 +182,11 @@ class Warmer
         $limit = $this->config->getWarmupPagesPerMinute();
         if ($limit <= 0) {
             return ['requested' => 0, 'skipped' => 'warm-up is switched off (pages per minute = 0)'];
+        }
+        // 0.9.1 (stand 20.12): in maintenance mode the shop answers 503 to everybody (or the CDN refuses the request),
+        // which only sends pages into the back-off; the warm-up waits until the shop is open again.
+        if ($this->maintenanceMode->isOn()) {
+            return ['requested' => 0, 'skipped' => 'the shop is in maintenance mode'];
         }
         $hosts = $this->storeHosts->getHosts();
         if ($hosts === null) {
@@ -203,6 +218,12 @@ class Warmer
             $typed = min(self::FIRST_RUN_MAX, $this->pageRepository->countTypedPending());
             $limit = max($limit, self::FIRST_RUN_PAGES, $typed);
         }
+        // The limit a slow shop falls back to: the setting, or the first run's typed pages (review 0.9.1).
+        $setLimit = $limit;
+        $boost = $state['active'] && ($state['first'] ?? false) && $limit < self::FIRST_WARMUP_PAGES;
+        if ($boost) {
+            $limit = self::FIRST_WARMUP_PAGES;
+        }
         $seenSince = $this->clock->now() - $this->config->getCleanupDays() * 86400;
         $rows = $this->pageRepository->fetchWarmBatch($limit, $includeStale, $seenSince);
         if ($rows === []) {
@@ -222,6 +243,7 @@ class Warmer
         $mobileToo = $this->diagnostics->getApplication() === Diagnostics::APPLICATION_VARNISH
             && $this->diagnostics->getDeviceSplit() === true;
         $requested = 0;
+        $times = [];
         $this->noTags = 0;
         $this->pathIgnored = 0;
         $this->foreignHost = 0;
@@ -230,6 +252,10 @@ class Warmer
         $this->blockedFirst = null;
         foreach ($rows as $row) {
             if ($this->blockedInRow >= self::BLOCKED_STOP) {
+                break;
+            }
+            // First warm-up: beyond the setting only while the shop answers fast.
+            if ($boost && $requested >= $setLimit && !self::isFast($times)) {
                 break;
             }
             if (!StoreHosts::hasHost((string)$row['url'], $hosts)) {
@@ -241,7 +267,10 @@ class Warmer
                 break;
             }
             $timeout = (int)min(PageFetcher::DEFAULT_TIMEOUT, floor($remaining));
+            $fetchStart = $this->clock->monotonic();
             $response = $this->pageFetcher->fetch($row['url'], PageFetcher::DESKTOP_USER_AGENT, $token, $timeout);
+            // Only a page answer counts as fast: a quick error must not raise the warm-up (review 0.9.1).
+            $times[] = $response['status'] === 200 ? $this->clock->monotonic() - $fetchStart : INF;
             $requested++;
             $this->apply($row, $response);
 
@@ -307,6 +336,22 @@ class Warmer
         }
 
         return $requested;
+    }
+
+    /**
+     * Whether the 95th percentile of the response times is at most FAST_RESPONSE seconds (none: fast).
+     *
+     * @param float[] $times Seconds
+     * @return bool
+     */
+    private static function isFast(array $times): bool // phpcs:ignore Magento2.Functions.StaticFunction
+    {
+        if ($times === []) {
+            return true;
+        }
+        sort($times);
+
+        return $times[(int)ceil(0.95 * count($times)) - 1] <= self::FAST_RESPONSE;
     }
 
     /**

@@ -215,7 +215,7 @@
                     <depends>
                         <field id="local_route">1</field>
                     </depends>
-                    <comment>Only when the web server is not on this machine (Docker, Kubernetes): host or IP with an optional port, e.g. nginx or 10.0.0.5:443. Leave empty for 127.0.0.1. The certificate is checked unless the address is this machine or a private IP address (e.g. 10.0.0.5); for a host name it must be valid for the shop's domain, otherwise the public address is used.</comment>
+                    <comment>Only when the web server is not on this machine (Docker, Kubernetes): host or IP with an optional port, e.g. nginx or 10.0.0.5:443. Leave empty for 127.0.0.1. The certificate is checked unless the address is this machine or a private IP address (e.g. 10.0.0.5); for a host name it must be valid for the shop's domain, otherwise the public address is used. If that private network is shared with other machines, renew the warm-up key afterwards: bin/magento greenlight:varnish:vcl --new-key.</comment>
                 </field>
                 <field id="http_user" translate="label comment" type="text" sortOrder="40" showInDefault="1"
                     showInWebsite="0" showInStore="0">

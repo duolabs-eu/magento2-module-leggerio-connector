@@ -56,6 +56,10 @@ class VarnishVcl
             $lines[] = '    set req.http.X-GL-Variant = "off";';
             $lines[] = '}';
         }
+        // 0.9.1: speed-test services always get the copy; last, so it wins over the group and the off cookies.
+        $lines[] = 'if (req.http.User-Agent ~ "(?i)' . SpeedTestAgent::vclPattern() . '") {';
+        $lines[] = '    set req.http.X-GL-Variant = "o";';
+        $lines[] = '}';
 
         return implode("\n", $lines);
     }

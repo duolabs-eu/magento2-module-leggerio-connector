@@ -8,6 +8,8 @@ namespace DuoLabs\LeggerioConnector\Model;
 
 use DuoLabs\LeggerioConnector\Model\Verify\SiteVerifier;
 use DuoLabs\LeggerioConnector\Plugin\App\VerifyRoutePlugin;
+use Magento\Framework\App\CacheInterface;
+use Magento\Framework\App\MaintenanceMode;
 use Magento\Framework\FlagManager;
 use Magento\Framework\HTTP\ClientFactory;
 use Psr\Log\LoggerInterface;
@@ -43,13 +45,20 @@ class OriginRoute
     public const FLAG_CODE = 'greenlight_origin_route';
     /** Seconds between probes of a working route. */
     public const PROBE_EVERY = 3600;
-    /** Seconds before a failed route is probed again. */
-    public const RETRY_FAILED = 3600;
+    /** Seconds before a failed route is probed again (0.9.1: 10 minutes instead of an hour). */
+    public const RETRY_FAILED = 600;
+    /**
+     * Cache entry kept while a failed probe stands (0.9.1): "cache:flush" removes it, and the next request probes the
+     * local web server again at once (after a deployment the shop usually flushes the cache).
+     */
+    public const FAILED_MARKER = 'greenlight_origin_route_failed';
     public const PROBE_TIMEOUT = 5;
     public const DEFAULT_ADDRESS = '127.0.0.1';
 
     /** @var array<string, array{ok: bool, insecure: bool, address: string, at: int, reason: string|null}>|null */
     private ?array $hosts = null;
+    /** @var array<string, true> Hosts probed again in this process because the cache was flushed */
+    private array $reprobed = [];
 
     /**
      * @param ClientFactory $clientFactory
@@ -63,7 +72,9 @@ class OriginRoute
         private readonly Config $config,
         private readonly FlagManager $flagManager,
         private readonly Clock $clock,
-        private readonly LoggerInterface $logger
+        private readonly LoggerInterface $logger,
+        private readonly ?MaintenanceMode $maintenanceMode = null,
+        private readonly ?CacheInterface $cache = null
     ) {
     }
 
@@ -89,9 +100,19 @@ class OriginRoute
             $address = $this->address($port);
             $state = $this->hosts()[$host] ?? null;
             $now = $this->clock->now();
-            if ($state === null || $state['address'] !== $address
-                || $now - $state['at'] >= ($state['ok'] ? self::PROBE_EVERY : self::RETRY_FAILED)
-            ) {
+            $due = $state === null || $state['address'] !== $address
+                || $now - $state['at'] >= ($state['ok'] ? self::PROBE_EVERY : self::RETRY_FAILED);
+            if (!$due && !$state['ok'] && !isset($this->reprobed[$host]) && $this->cacheFlushed()) {
+                // A cache that keeps nothing (black hole, down) must not mean a probe for every request.
+                $this->reprobed[$host] = true;
+                $due = true;
+            }
+            if ($due) {
+                // 0.9.1 (site 11, 20.12): no probe while the shop is in maintenance mode, which answers 503; the
+                // route is decided after maintenance:disable, on the next request.
+                if ($this->isMaintenance()) {
+                    return null;
+                }
                 $state = $this->probe($url, $host, $port, $address);
             }
 
@@ -100,6 +121,32 @@ class OriginRoute
             $this->logger->warning('Leggerio: local route not used: ' . $e->getMessage());
 
             return null;
+        }
+    }
+
+    /**
+     * Probe the host of $url again now when its route is failed (0.9.1): a command run by hand (greenlight:submit)
+     * must not wait up to 10 minutes for a route that may work again (site 11: the route stayed public after a probe
+     * met maintenance mode, and greenlight:submit got Cloudflare's 403). Not in maintenance mode; never throws.
+     *
+     * @param string $url
+     * @return void
+     */
+    public function recheck(string $url): void
+    {
+        try {
+            $target = self::target($url);
+            if ($target === null || !$this->config->isWarmupLocalRoute() || $this->isMaintenance()) {
+                return;
+            }
+            [$host, $port] = $target;
+            $state = $this->hosts()[$host] ?? null;
+            if ($state !== null && $state['ok']) {
+                return;
+            }
+            $this->probe($url, $host, $port, $this->address($port));
+        } catch (\Throwable $e) {
+            $this->logger->warning('Leggerio: local route not checked: ' . $e->getMessage());
         }
     }
 
@@ -122,6 +169,7 @@ class OriginRoute
             return;
         }
         $this->save($host, ['ok' => false, 'reason' => $reason, 'at' => $this->clock->now()] + $state);
+        $this->markFailedInCache();
         $this->logger->warning(sprintf(
             'Leggerio: the local web server stopped answering as this shop for %s (%s); the public address is used'
             . ' until the next check in %d min.',
@@ -134,7 +182,8 @@ class OriginRoute
     /**
      * Route of the known hosts, for greenlight:status and the progress report.
      *
-     * @return array{route: string, hosts: array<string, array{ok: bool, insecure: bool, reason: string|null}>}
+     * @return array{route: string, hosts: array<string, array{ok: bool, insecure: bool, reason: string|null,
+     *     nextProbeAt: int}>}
      *         route: "off" (setting), "local" (every probed host local), "public" (none), "mixed", "unknown"
      */
     public function summary(): array
@@ -144,7 +193,12 @@ class OriginRoute
         }
         $hosts = [];
         foreach ($this->hosts() as $host => $state) {
-            $hosts[$host] = ['ok' => $state['ok'], 'insecure' => $state['insecure'], 'reason' => $state['reason']];
+            $hosts[$host] = [
+                'ok' => $state['ok'],
+                'insecure' => $state['insecure'],
+                'reason' => $state['reason'],
+                'nextProbeAt' => $state['at'] + ($state['ok'] ? self::PROBE_EVERY : self::RETRY_FAILED),
+            ];
         }
         $ok = count(array_filter($hosts, static fn (array $h): bool => $h['ok']));
         $route = match (true) {
@@ -176,7 +230,14 @@ class OriginRoute
             $result = $this->probePaths($url, $host, $port, $address, $key, $serviceHost);
         }
         $state = $result + ['address' => $address, 'at' => $this->clock->now()];
+        // Maintenance mode switched on during the probe: its 503 says nothing about the route; keep nothing.
+        if (!$state['ok'] && $state['reason'] === 'HTTP 503' && $this->isMaintenance()) {
+            return ['reason' => 'maintenance mode'] + $state;
+        }
         $this->save($host, $state);
+        if (!$state['ok']) {
+            $this->markFailedInCache();
+        }
         if ($previous === null || $previous['ok'] !== $state['ok'] || $previous['insecure'] !== $state['insecure']) {
             $this->logger->info($state['ok']
                 ? sprintf(
@@ -359,6 +420,48 @@ class OriginRoute
         ];
         $this->hosts = $hosts;
         $this->flagManager->saveFlag(self::FLAG_CODE, ['hosts' => $hosts]);
+    }
+
+    /**
+     * Whether the shop is in maintenance mode (var/.maintenance.flag); never throws.
+     *
+     * @return bool
+     */
+    private function isMaintenance(): bool
+    {
+        try {
+            return $this->maintenanceMode !== null && $this->maintenanceMode->isOn();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether the cache was flushed since the last failed probe (its marker is gone); never throws.
+     *
+     * @return bool
+     */
+    private function cacheFlushed(): bool
+    {
+        try {
+            return $this->cache !== null && $this->cache->load(self::FAILED_MARKER) === false;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Keep the marker of a failed probe (removed by cache:flush); never throws.
+     *
+     * @return void
+     */
+    private function markFailedInCache(): void
+    {
+        try {
+            $this->cache?->save('1', self::FAILED_MARKER, [], self::RETRY_FAILED);
+        } catch (\Throwable) {
+            return;
+        }
     }
 
     /**

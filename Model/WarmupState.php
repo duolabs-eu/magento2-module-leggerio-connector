@@ -34,7 +34,9 @@ class WarmupState
     /**
      * Warm-up progress: active, start time, total and done.
      *
-     * @return array{active: bool, startedAt: string|null, total: int, done: int, errors: int,
+     * "first" (0.9.1): this is the shop's first warm-up (nothing was warmed before); the warmer may go faster.
+     *
+     * @return array{active: bool, startedAt: string|null, total: int, done: int, errors: int, first: bool,
      *     lastError: array{status: int, path: string, at: string, by: string|null}|null}
      */
     public function get(): array
@@ -49,6 +51,7 @@ class WarmupState
             'total' => max(0, (int)($data['total'] ?? 0)),
             'done' => max(0, (int)($data['done'] ?? 0)),
             'errors' => max(0, (int)($data['errors'] ?? 0)),
+            'first' => (bool)($data['first'] ?? false),
             'lastError' => $last !== null ? [
                 'status' => (int)($last['status'] ?? 0),
                 'path' => (string)($last['path'] ?? ''),
@@ -90,6 +93,11 @@ class WarmupState
     public function start(int $pages): void
     {
         $state = $this->get();
+        if (!$state['active'] && $pages <= 0) {
+            // Nothing to warm (e.g. a full cache flush on a shop without pages): no empty warm-up, so a new shop keeps
+            // "no warm-up yet" and its first warm-up still starts by itself (stand 20.12, 0.9.1).
+            return;
+        }
         if ($state['active']) {
             $state['total'] += max(0, $pages);
         } else {
@@ -99,6 +107,8 @@ class WarmupState
                 'total' => max(0, $pages),
                 'done' => 0,
                 'errors' => 0,
+                // No warm-up with pages before: the shop's first one (0.9.1; an empty "0 of 0" does not count).
+                'first' => self::neverWarmed($state),
                 'lastError' => null,
             ];
         }
@@ -135,5 +145,17 @@ class WarmupState
         $state['active'] = false;
         $state['done'] = $state['total'];
         $this->flagManager->saveFlag(self::FLAG_CODE, $state);
+    }
+
+    /**
+     * Whether the shop never had a warm-up with pages (0.9.1): no start, or only an empty one ("0 of 0", written by a
+     * cache flush on a shop without pages before the fix).
+     *
+     * @param array{startedAt: string|null, total: int, done: int} $state get()
+     * @return bool
+     */
+    public static function neverWarmed(array $state): bool // phpcs:ignore Magento2.Functions.StaticFunction
+    {
+        return $state['startedAt'] === null || ($state['total'] === 0 && $state['done'] === 0);
     }
 }

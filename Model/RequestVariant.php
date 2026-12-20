@@ -38,7 +38,8 @@ class RequestVariant
      */
     public function __construct(
         private readonly Config $config,
-        private readonly HttpRequest $request
+        private readonly HttpRequest $request,
+        private readonly ?CopyLink $copyLink = null
     ) {
     }
 
@@ -49,6 +50,14 @@ class RequestVariant
      */
     public function forBuiltin(): string
     {
+        // 0.9.1: the "Open copy" link and PageSpeed Insights, GTmetrix, WebPageTest always get the copy.
+        if ($this->copyLink?->isForced()) {
+            return self::COPY;
+        }
+        $userAgent = $this->request->getServer('HTTP_USER_AGENT');
+        if (SpeedTestAgent::matches(is_string($userAgent) ? $userAgent : null)) {
+            return self::COPY;
+        }
         foreach ($this->config->getOffCookies() as $name) {
             if ($this->request->getCookie($name) !== null) {
                 return self::EXCLUDED;
@@ -88,6 +97,9 @@ class RequestVariant
      */
     public function forVarnish(?string $header): string
     {
+        if ($this->copyLink?->isForced()) {
+            return self::COPY;
+        }
         if ($header === self::EXCLUDED) {
             return self::EXCLUDED;
         }

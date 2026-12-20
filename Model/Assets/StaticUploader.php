@@ -291,8 +291,10 @@ class StaticUploader
             return ['refused', null];
         }
         $extension = strtolower(pathinfo($rest, PATHINFO_EXTENSION));
-        // The storefront render never needs the admin theme or Magento's merged-file cache (security note S-2).
-        if (!isset(self::EXTENSIONS[$extension]) || preg_match('~^(adminhtml|_cache)/~i', $rest) === 1) {
+        // The storefront render never needs the admin theme or Magento's other cache files (security note S-2); since
+        // 0.9.1 the merged JS and CSS of "Merge JavaScript/CSS Files" (_cache/merged/*.js, *.css) are allowed: with
+        // merging on, jQuery and the sliders live there (site 11).
+        if (!isset(self::EXTENSIONS[$extension]) || self::isClosed($rest)) {
             return ['refused', null];
         }
         $full = $root . '/' . $rest;
@@ -307,7 +309,7 @@ class StaticUploader
         // (security note S-1).
         if (!str_starts_with($real, $root . '/') || !is_file($real)
             || !isset(self::EXTENSIONS[strtolower(pathinfo($real, PATHINFO_EXTENSION))])
-            || preg_match('~^(adminhtml|_cache)/~i', substr($real, strlen($root) + 1)) === 1
+            || self::isClosed(substr($real, strlen($root) + 1))
         ) {
             return ['refused', null];
         }
@@ -368,5 +370,24 @@ class StaticUploader
         usort($prefixes, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
 
         return $prefixes;
+    }
+
+    /**
+     * Whether a path inside pub/static is never sent (S-2): the admin theme and Magento's cache folder, except a merged
+     * JS or CSS file directly in _cache/merged (0.9.1).
+     *
+     * @param string $path relative to pub/static, without the version segment
+     * @return bool
+     */
+    private static function isClosed(string $path): bool // phpcs:ignore Magento2.Functions.StaticFunction
+    {
+        if (preg_match('~^adminhtml/~i', $path) === 1) {
+            return true;
+        }
+        if (preg_match('~^_cache/~i', $path) !== 1) {
+            return false;
+        }
+
+        return preg_match('~^_cache/merged/[^/]+\\.(js|css)$~D', $path) !== 1;
     }
 }

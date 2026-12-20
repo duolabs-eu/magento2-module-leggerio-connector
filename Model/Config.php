@@ -111,7 +111,7 @@ class Config
     /**
      * Module version reported to the service (keep in sync with composer.json).
      */
-    public const MODULE_VERSION = '0.9.0';
+    public const MODULE_VERSION = '0.9.1';
 
     /**
      * @param ScopeConfigInterface $scopeConfig

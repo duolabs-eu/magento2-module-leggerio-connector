@@ -11,7 +11,11 @@
     <type name="Magento\Framework\App\Http">
         <plugin name="greenlight_verify_route" type="DuoLabs\LeggerioConnector\Plugin\App\VerifyRoutePlugin"
             sortOrder="-1000"/>
+        <!-- 0.9.1: "Open copy" link (?__gl_copy=1): the parameter is removed and this request gets the copy. -->
+        <plugin name="greenlight_copy_link" type="DuoLabs\LeggerioConnector\Plugin\App\CopyLinkPlugin"
+            sortOrder="-900"/>
     </type>
+    <type name="DuoLabs\LeggerioConnector\Model\CopyLink" shared="true"/>
     <preference for="DuoLabs\LeggerioConnector\Model\StaticFileTimes"
         type="DuoLabs\LeggerioConnector\Model\InodeChangeTime"/>
     <type name="Magento\Framework\Console\CommandListInterface">
@@ -57,6 +61,26 @@
         <arguments>
             <argument name="pageClassifier"
                 xsi:type="object">DuoLabs\LeggerioConnector\Model\PageClassifier\Proxy</argument>
+            <argument name="copyLink" xsi:type="object">DuoLabs\LeggerioConnector\Model\CopyLink</argument>
+        </arguments>
+    </type>
+    <!-- Optional constructor arguments are not autowired by Magento (it passes their default, null): every optional
+         dependency is named here. Test/Unit/Architecture/OptionalDependenciesWiredTest checks this. -->
+    <type name="DuoLabs\LeggerioConnector\Model\RequestVariant">
+        <arguments>
+            <argument name="copyLink" xsi:type="object">DuoLabs\LeggerioConnector\Model\CopyLink</argument>
+        </arguments>
+    </type>
+    <type name="DuoLabs\LeggerioConnector\Model\OriginRoute">
+        <arguments>
+            <argument name="maintenanceMode" xsi:type="object">Magento\Framework\App\MaintenanceMode</argument>
+            <argument name="cache" xsi:type="object">Magento\Framework\App\CacheInterface</argument>
+        </arguments>
+    </type>
+    <type name="DuoLabs\LeggerioConnector\Console\Command\SubmitCommand">
+        <arguments>
+            <argument name="originRoute" xsi:type="object">DuoLabs\LeggerioConnector\Model\OriginRoute</argument>
+            <argument name="copyPurger" xsi:type="object">DuoLabs\LeggerioConnector\Model\CopyPurger</argument>
         </arguments>
     </type>
     <!-- Raw "system" config (before the {{base_url}} placeholder processing), read only when the host set is rebuilt;

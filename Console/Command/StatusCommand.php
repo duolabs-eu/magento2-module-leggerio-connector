@@ -59,6 +59,10 @@ class StatusCommand extends Command
         parent::__construct($name);
     }
 
+    /** 0.9.1: how to rebuild the copy of one page (site 11: cache:clean and a submit kept the old copy). */
+    public const REBUILD_HINT = 'bin/magento greenlight:submit --url=<page URL> (deletes its copy, sends the page now;'
+        . ' then greenlight:pull)';
+
     /**
      * @inheritDoc
      */
@@ -78,6 +82,7 @@ class StatusCommand extends Command
 
         if ($origin) {
             $this->writeModule($output);
+            $output->writeln(sprintf('%-20s %s', 'rebuild one page', self::REBUILD_HINT));
         }
 
         $result = $this->apiClient->status();
@@ -276,7 +281,8 @@ class StatusCommand extends Command
         foreach ($route['hosts'] as $host => $state) {
             $hosts[] = $host . ' ' . ($state['ok']
                     ? 'local' . ($state['insecure'] ? ' (certificate not verified)' : '')
-                    : 'public (' . (string)$state['reason'] . ')');
+                    : 'public (' . (string)$state['reason'] . ', next check '
+                        . gmdate('Y-m-d H:i', (int)($state['nextProbeAt'] ?? 0)) . ' UTC)');
         }
         $lines = [sprintf(
             'Warm-up route: %s%s',

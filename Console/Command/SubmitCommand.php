@@ -9,6 +9,8 @@ namespace DuoLabs\LeggerioConnector\Console\Command;
 use DuoLabs\LeggerioConnector\Model\AccessToken;
 use DuoLabs\LeggerioConnector\Model\Config;
 use DuoLabs\LeggerioConnector\Model\OriginDelivery;
+use DuoLabs\LeggerioConnector\Model\CopyPurger;
+use DuoLabs\LeggerioConnector\Model\OriginRoute;
 use DuoLabs\LeggerioConnector\Model\PageFetcher;
 use DuoLabs\LeggerioConnector\Model\PageSubmitter;
 use DuoLabs\LeggerioConnector\Model\StoreHosts;
@@ -40,6 +42,8 @@ class SubmitCommand extends Command
      * @param PageFetcher $pageFetcher
      * @param StoreHosts $storeHosts
      * @param string|null $name
+     * @param OriginRoute|null $originRoute
+     * @param CopyPurger|null $copyPurger
      */
     public function __construct(
         private readonly Config $config,
@@ -47,7 +51,9 @@ class SubmitCommand extends Command
         private readonly AccessToken $accessToken,
         private readonly PageFetcher $pageFetcher,
         private readonly StoreHosts $storeHosts,
-        ?string $name = null
+        ?string $name = null,
+        private readonly ?OriginRoute $originRoute = null,
+        private readonly ?CopyPurger $copyPurger = null
     ) {
         parent::__construct($name);
     }
@@ -105,6 +111,18 @@ class SubmitCommand extends Command
             return Cli::RETURN_FAILURE;
         }
 
+        // 0.9.1: the stored copy of the page is deleted first, so the page is rendered and sent again and visitors
+        // get the original until the new copy is pulled (site 11: a submit with a copy kept the old copy).
+        try {
+            $deleted = $this->copyPurger?->purgeUrls([$url]) ?? 0;
+        } catch (\Throwable $e) {
+            $output->writeln('<error>The copy of the page could not be deleted: ' . $e->getMessage() . '</error>');
+
+            return Cli::RETURN_FAILURE;
+        }
+        $output->writeln(sprintf('Deleted %d stored cop%s of this URL.', $deleted, $deleted === 1 ? 'y' : 'ies'));
+        // 0.9.1: the same route as the warm-up; a failed local route is checked again first.
+        $this->originRoute?->recheck($url);
         $output->writeln('GET ' . $url);
         $response = $this->pageFetcher->fetch(
             $url,
@@ -119,7 +137,7 @@ class SubmitCommand extends Command
         }
         $headers = $response['headers'];
         $submit = $headers[strtolower(OriginDelivery::HEADER_SUBMIT)] ?? null;
-        $output->writeln('HTTP ' . $response['status']);
+        $output->writeln('HTTP ' . $response['status'] . ' (' . ($response['route'] ?? 'public') . ' route)');
         $output->writeln('X-GL-Cache:  ' . ($headers[strtolower(OriginDelivery::HEADER_CACHE)] ?? '-'));
         $output->writeln('X-GL-Ref:    ' . ($headers[strtolower(OriginDelivery::HEADER_REF)] ?? '-'));
         $output->writeln('X-GL-Submit: ' . ($submit ?? '-'));

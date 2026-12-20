@@ -91,7 +91,8 @@ class OriginDelivery
         private readonly LoggerInterface $logger,
         private readonly RequestVariant $requestVariant,
         private readonly CspHeaders $cspHeaders,
-        private readonly VarnishWarmKey $warmKey
+        private readonly VarnishWarmKey $warmKey,
+        private readonly ?CopyLink $copyLink = null
     ) {
     }
 
@@ -113,6 +114,21 @@ class OriginDelivery
      * @return void
      */
     public function afterLoad(HttpResponse $response): void
+    {
+        try {
+            $this->load($response);
+        } finally {
+            $this->finishCopyLink($response);
+        }
+    }
+
+    /**
+     * Built-in page cache hit (see afterLoad()).
+     *
+     * @param HttpResponse $response
+     * @return void
+     */
+    private function load(HttpResponse $response): void
     {
         if ((int)$response->getHttpResponseCode() !== 200 || $this->isOff()) {
             return;
@@ -144,7 +160,7 @@ class OriginDelivery
         }
         // A fresh copy served to a visitor needs nothing else (no query). Missing or stale copies, and the module's
         // own requests (warm-up, greenlight:submit), go through the submission decision.
-        if ((!$served || $lookup->isStale() || $purpose !== null) && $this->canStoreCopies()) {
+        if ((!$served || $lookup->isStale() || $purpose !== null) && $this->canStoreCopies() && !$this->isCopyLink()) {
             $outcome = $this->pageSubmitter->handle(
                 $this->snapshot(
                     $response,
@@ -207,6 +223,23 @@ class OriginDelivery
      */
     public function afterProcess(HttpResponse $response, string $cacheControl, string $tags): void
     {
+        try {
+            $this->process($response, $cacheControl, $tags);
+        } finally {
+            $this->finishCopyLink($response);
+        }
+    }
+
+    /**
+     * Built-in page cache after Kernel::process() (see afterProcess()).
+     *
+     * @param HttpResponse $response
+     * @param string $cacheControl
+     * @param string $tags
+     * @return void
+     */
+    private function process(HttpResponse $response, string $cacheControl, string $tags): void
+    {
         $purpose = $this->tokenPurpose();
         if (!$this->isStoredByPageCache($response, $cacheControl) || !$this->canStoreCopies() || $this->isOff()) {
             if ($purpose !== null) {
@@ -244,6 +277,9 @@ class OriginDelivery
             $served = $this->applyCopy($response, $lookup, $content);
         } catch (\Throwable $e) {
             $response->setHeader(self::HEADER_CACHE, 'MISS', true);
+        }
+        if ($this->isCopyLink()) {
+            return;
         }
         $outcome = $this->pageSubmitter->handle(
             $this->snapshot(
@@ -284,6 +320,21 @@ class OriginDelivery
      * @return void
      */
     public function onVarnishResponse(HttpResponse $response): void
+    {
+        try {
+            $this->varnishResponse($response);
+        } finally {
+            $this->finishCopyLink($response);
+        }
+    }
+
+    /**
+     * Varnish response (see onVarnishResponse()).
+     *
+     * @param HttpResponse $response
+     * @return void
+     */
+    private function varnishResponse(HttpResponse $response): void
     {
         $purpose = $this->tokenPurpose();
         $feedback = $purpose !== null
@@ -346,7 +397,7 @@ class OriginDelivery
             $response->setHeader(self::HEADER_CACHE, 'MISS', true);
         }
         $outcome = self::OUTCOME_HIT;
-        if (!$served || $lookup->isStale() || $purpose !== null) {
+        if ((!$served || $lookup->isStale() || $purpose !== null) && !$this->isCopyLink()) {
             // Varnish renders the page in this request: layout handles and the action name are available.
             $outcome = $this->pageSubmitter->handle(
                 $this->snapshot(
@@ -538,6 +589,44 @@ class OriginDelivery
     }
 
     /**
+     * Whether this request is an "Open copy" link (CopyLink).
+     *
+     * @return bool
+     */
+    private function isCopyLink(): bool
+    {
+        return $this->copyLink !== null && $this->copyLink->isForced();
+    }
+
+    /**
+     * Response of an "Open copy" link (0.9.1): kept by nobody, and without the field data / split test script, so the
+     * view sets no cookie and records nothing.
+     *
+     * @param HttpResponse $response
+     * @return void
+     */
+    private function finishCopyLink(HttpResponse $response): void
+    {
+        if (!$this->isCopyLink()) {
+            return;
+        }
+        try {
+            $response->setHeader('Cache-Control', 'no-store, private', true);
+            $response->setHeader('X-Robots-Tag', 'noindex', true);
+            $body = (string)$response->getContent();
+            $stripped = preg_replace('~<script\b[^>]*\bdata-gl-rum=[^>]*>.*?</script>~is', '', $body);
+            if (is_string($stripped) && $stripped !== $body) {
+                $response->setContent($stripped);
+                if ($response->getHeader('Content-Length')) {
+                    $response->setHeader('Content-Length', (string)strlen($stripped), true);
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->logger->warning('Leggerio: copy link response: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * Same decision Kernel::process() takes before saving a page.
      *
      * @param HttpResponse $response
@@ -645,7 +734,9 @@ class OriginDelivery
      */
     private function isOff(): bool
     {
-        return $this->request->getQuery(self::OFF_PARAM) !== null;
+        // 0.9.1: CopyLinkPlugin takes the parameter out of the request (page cache key); a request it left untouched
+        // (e.g. a POST) still has it.
+        return $this->copyLink?->isOff() === true || $this->request->getQuery(self::OFF_PARAM) !== null;
     }
 
     /**
