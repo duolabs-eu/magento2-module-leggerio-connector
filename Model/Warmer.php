@@ -262,6 +262,11 @@ class Warmer
                 $this->removeForeign($row);
                 continue;
             }
+            if (NonHtmlUrl::is((string)$row['url'])) {
+                // Seeded by an older version from the sitemap (a PDF): not a page, removed without a request.
+                $this->removeNonHtml($row);
+                continue;
+            }
             $remaining = self::TIME_BUDGET - ($this->clock->monotonic() - $start);
             if ($remaining < 1) {
                 break;
@@ -355,6 +360,29 @@ class Warmer
     }
 
     /**
+     * Remove a row whose URL is a file, not a page (NonHtmlUrl). A failed delete is logged; the row is tried again.
+     *
+     * @param array<string,mixed> $row
+     * @return void
+     */
+    private function removeNonHtml(array $row): void
+    {
+        try {
+            $this->pageRemover->remove((string)$row['ref']);
+            $this->logger->info(sprintf(
+                'Leggerio: %s is a file, not a page; removed from the page list.',
+                LogUrl::strip($row['url'])
+            ));
+        } catch (\Throwable $e) {
+            $this->logger->warning(sprintf(
+                'Leggerio: cannot remove %s (a file, not a page): %s',
+                LogUrl::strip($row['url']),
+                $e->getMessage()
+            ));
+        }
+    }
+
+    /**
      * Remove a row whose host is not a store host (the service would refuse it).
      *
      * A row of another host (e.g. the old domain): the service refuses it (422 invalid_url), so it is removed instead
@@ -417,6 +445,12 @@ class Warmer
             // feedback, sent) handles it like any other page.
             $this->pageRepository->markPendingFromGone($ref);
             $row['state'] = PageRepository::STATE_PENDING;
+        }
+        if ($status === 200 && NonHtmlUrl::isNonHtmlType($response['headers']['content-type'] ?? null)) {
+            // A file under a page-like URL (a PDF served by a controller): not a page, nothing to send or measure.
+            $this->removeNonHtml($row);
+
+            return;
         }
         if ($status === 200 && $submit === OriginDelivery::OUTCOME_NOT_CACHEABLE) {
             // Not a page (any more): an AJAX answer or robots.txt registered by module 0.2, a page that became

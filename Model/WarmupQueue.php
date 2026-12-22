@@ -182,6 +182,8 @@ class WarmupQueue
      */
     private function seed(array $urls): int
     {
+        // 22.12.2026: files a sitemap lists (PDF, images) are not pages: not warmed, sent or measured.
+        $urls = array_filter($urls, static fn ($url): bool => !NonHtmlUrl::is((string)$url), ARRAY_FILTER_USE_KEY);
         $hosts = $this->storeHosts->getHosts();
         if ($hosts !== null) {
             $urls = array_filter(
