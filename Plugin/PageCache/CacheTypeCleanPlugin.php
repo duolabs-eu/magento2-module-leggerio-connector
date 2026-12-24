@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace DuoLabs\LeggerioConnector\Plugin\PageCache;
 
 use DuoLabs\LeggerioConnector\Model\PageCacheTagClean;
+use DuoLabs\LeggerioConnector\Model\PriceReindexScope;
 use DuoLabs\LeggerioConnector\Model\StaleMarker;
 use DuoLabs\LeggerioConnector\Model\TagBuffer;
 use Magento\PageCache\Model\Cache\Type;
@@ -32,12 +33,14 @@ class CacheTypeCleanPlugin
      * @param StaleMarker $staleMarker
      * @param TagBuffer $tagBuffer
      * @param LoggerInterface $logger
+     * @param PriceReindexScope $priceReindex
      */
     public function __construct(
         private readonly PageCacheTagClean $tagClean,
         private readonly StaleMarker $staleMarker,
         private readonly TagBuffer $tagBuffer,
-        private readonly LoggerInterface $logger
+        private readonly LoggerInterface $logger,
+        private readonly PriceReindexScope $priceReindex
     ) {
     }
 
@@ -60,8 +63,12 @@ class CacheTypeCleanPlugin
             return $proceed($mode, $tags);
         }
         try {
-            $this->staleMarker->addTags($byTags);
-            $this->tagBuffer->addTags($byTags);
+            // 0.9.4: during a full price reindex its generic tags are held back (PriceReindexScope); still a clean by tags.
+            $act = $this->priceReindex->filter($byTags);
+            if ($act !== []) {
+                $this->staleMarker->addTags($act);
+                $this->tagBuffer->addTags($act);
+            }
         } catch (\Throwable $e) {
             $this->logger->error('Leggerio: cannot collect cleaned page cache tags: ' . $e->getMessage());
         }

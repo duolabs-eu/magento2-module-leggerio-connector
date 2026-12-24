@@ -31,6 +31,7 @@
                 <cleanup_days>30</cleanup_days>
                 <cleanup_rows>1000</cleanup_rows>
                 <variants_per_path>30</variants_per_path>
+                <price_snapshot_max_rows>500000</price_snapshot_max_rows>
             </origin>
             <field>
                 <rum_enabled>0</rum_enabled>

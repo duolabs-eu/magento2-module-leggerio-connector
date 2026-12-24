@@ -325,10 +325,12 @@ class PageRepository
             'failed_at' => null,
             // 0.8.1: a submission ends a run of feedback-less warm-ups (Warmer, recordWarmMiss()).
             'warm_misses' => 0,
+            // 0.9.4: rendered again, the page is no longer ahead of the others (warmFirstByTags()).
+            'warm_first' => 0,
         ];
         $update = [
             'url', 'path_hash', 'store_id', 'source_hash', 'state', 'devices_ready', 'warmable', 'submitted_at',
-            'failed_at', 'warm_misses',
+            'failed_at', 'warm_misses', 'warm_first',
         ];
         if ($seen) {
             $data['last_seen_at'] = $this->date($now);
@@ -535,7 +537,7 @@ class PageRepository
         return $this->updateSubmitted(
             $ref,
             $sourceHash,
-            ['state' => self::STATE_FAILED, 'failed_at' => $this->date($now)]
+            ['state' => self::STATE_FAILED, 'failed_at' => $this->date($now), 'warm_first' => 0]
         );
     }
 
@@ -554,7 +556,7 @@ class PageRepository
     {
         return $this->connection()->update(
             $this->table(self::TABLE),
-            ['state' => self::STATE_FAILED, 'failed_at' => $this->date($now)],
+            ['state' => self::STATE_FAILED, 'failed_at' => $this->date($now), 'warm_first' => 0],
             ['ref = ?' => $ref, 'generation = ?' => $generation]
         ) > 0;
     }
@@ -586,6 +588,7 @@ class PageRepository
                 'updated_at' => new \Zend_Db_Expr(
                     sprintf('CURRENT_TIMESTAMP + INTERVAL %d SECOND', self::GONE_RECHECK_SECONDS)
                 ),
+                'warm_first' => 0,
             ],
             ['ref = ?' => $ref, 'generation = ?' => $generation]
         ) > 0;
@@ -622,7 +625,7 @@ class PageRepository
     {
         return $this->connection()->update(
             $this->table(self::TABLE),
-            ['state' => self::STATE_FAILED, 'failed_at' => $this->date($now)],
+            ['state' => self::STATE_FAILED, 'failed_at' => $this->date($now), 'warm_first' => 0],
             [
                 'ref = ?' => $ref,
                 'source_hash = ?' => $sourceHash,
@@ -788,7 +791,7 @@ class PageRepository
     {
         return $this->connection()->update(
             $this->table(self::TABLE),
-            ['state' => self::STATE_READY, 'ready_at' => $this->date($now), 'failed_at' => null],
+            ['state' => self::STATE_READY, 'ready_at' => $this->date($now), 'failed_at' => null, 'warm_first' => 0],
             ['ref = ?' => $ref, 'generation = ?' => $generation]
         ) > 0;
     }
@@ -881,6 +884,29 @@ class PageRepository
     public function markStaleByTags(array $tags): int
     {
         return $this->markStaleByRefs($this->refsByTags($tags));
+    }
+
+    /**
+     * 0.9.4: the pages with these tags go to the front of the warm-up queue (fetchWarmBatch()) until the warm-up is done
+     * with them (saveSubmitted(), markReady(), the failed and gone marks reset the flag). Used for the pages of products whose price a full reindex changed
+     * (PriceReindexScope): their copies were deleted, so they are rebuilt before pages that are only stale.
+     *
+     * @param string[] $tags
+     * @return int Rows changed
+     */
+    public function warmFirstByTags(array $tags): int
+    {
+        $changed = 0;
+        foreach (array_chunk($this->refsByTags($tags), self::CHUNK) as $chunk) {
+            $changed += $this->connection()->update(
+                $this->table(self::TABLE),
+                // updated_at kept: it orders the queue and holds a warm-up back-off (deferWarmup()).
+                ['warm_first' => 1, 'updated_at' => new \Zend_Db_Expr('updated_at')],
+                ['ref IN (?)' => $chunk]
+            );
+        }
+
+        return $changed;
     }
 
     /**
@@ -1009,6 +1035,7 @@ class PageRepository
             ->where('state IN (?)', $this->warmStates($includeStale))
             ->where('warmable = ?', 1)
             ->where(self::WARM_DUE)
+            ->order('warm_first DESC') // 0.9.4: products whose price a reindex changed (warmFirstByTags())
             ->order(new \Zend_Db_Expr(self::WARM_ORDER))
             ->order('updated_at ASC')
             ->limit($limit);

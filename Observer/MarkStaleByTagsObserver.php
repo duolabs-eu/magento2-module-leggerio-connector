@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace DuoLabs\LeggerioConnector\Observer;
 
 use DuoLabs\LeggerioConnector\Model\StaleMarker;
+use DuoLabs\LeggerioConnector\Model\PriceReindexScope;
 use Magento\Framework\App\Cache\Tag\Resolver;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
@@ -22,11 +23,13 @@ class MarkStaleByTagsObserver implements ObserverInterface
      * @param Resolver $tagResolver
      * @param StaleMarker $staleMarker
      * @param LoggerInterface $logger
+     * @param PriceReindexScope $priceReindex
      */
     public function __construct(
         private readonly Resolver $tagResolver,
         private readonly StaleMarker $staleMarker,
-        private readonly LoggerInterface $logger
+        private readonly LoggerInterface $logger,
+        private readonly PriceReindexScope $priceReindex
     ) {
     }
 
@@ -40,9 +43,10 @@ class MarkStaleByTagsObserver implements ObserverInterface
             if (!is_object($object)) {
                 return;
             }
-            $tags = $this->tagResolver->getTags($object);
+            // 0.9.4: generic tags of a full price reindex are held back (PriceReindexScope).
+            $tags = $this->priceReindex->filter($this->tagResolver->getTags($object));
             if ($tags) {
-                $this->staleMarker->addTags(array_values(array_unique($tags)));
+                $this->staleMarker->addTags($tags);
             }
         } catch (\Throwable $e) {
             $this->logger->error('Leggerio: cannot collect cache tags: ' . $e->getMessage());

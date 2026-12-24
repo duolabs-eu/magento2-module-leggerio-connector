@@ -26,7 +26,7 @@ class ProgressReporter
      * @param AssetStats $assetStats
      * @param CopyStore $copyStore
      * @param OriginRoute $originRoute
-     * @param OriginRoute $originRoute
+     * @param CatalogNightInfo $catalogNightInfo
      */
     public function __construct(
         private readonly PageRepository $pageRepository,
@@ -36,7 +36,8 @@ class ProgressReporter
         private readonly LicenceState $licenceState,
         private readonly AssetStats $assetStats,
         private readonly CopyStore $copyStore,
-        private readonly OriginRoute $originRoute
+        private readonly OriginRoute $originRoute,
+        private readonly CatalogNightInfo $catalogNightInfo
     ) {
     }
 
@@ -47,7 +48,7 @@ class ProgressReporter
      *     pages: array<string, int>,
      *     warmup: array{active: bool, startedAt: string|null, total: int, done: int, errors: int,
      *         lastError: array{status: int, path: string, at: string, by: string|null}|null, route: string},
-     *     cache: array{application: string, deviceSplit: bool},
+     *     cache: array{application: string, deviceSplit: bool, searchIndexer: string|null, catalogRules: int|null},
      *     module: string,
      *     licence: array{active: bool, until: string|null},
      *     assets: array{files: int, bytes: int, failedLast: int},
@@ -62,6 +63,8 @@ class ProgressReporter
             'cache' => [
                 'application' => $this->diagnostics->getApplication(),
                 'deviceSplit' => $this->diagnostics->getDeviceSplit() === true,
+                'searchIndexer' => $this->catalogNightInfo->searchIndexer(),
+                'catalogRules' => $this->catalogNightInfo->catalogRules(),
             ],
             'module' => Config::MODULE_VERSION,
             'licence' => $this->licenceState->summary(),

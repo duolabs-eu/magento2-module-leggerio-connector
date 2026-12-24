@@ -38,6 +38,8 @@ class Config
     public const XML_PATH_ORIGIN_STALE_MAX_HOURS = 'greenlight/origin/stale_max_hours';
     public const XML_PATH_ORIGIN_COPY_LIFETIME_HOURS = 'greenlight/origin/copy_lifetime_hours';
     public const XML_PATH_ORIGIN_VARNISH_MAX_COPY_AGE_HOURS = 'greenlight/origin/varnish_max_copy_age_hours';
+    /** 0.9.4: rows of the price index a full price reindex compares (PriceSnapshot); above it every page goes stale. */
+    public const XML_PATH_ORIGIN_PRICE_SNAPSHOT_MAX_ROWS = 'greenlight/origin/price_snapshot_max_rows';
     public const XML_PATH_ORIGIN_OFF_COOKIES = 'greenlight/origin/off_cookies';
     public const XML_PATH_ORIGIN_QUERY_PARAMS = 'greenlight/origin/query_params';
     public const XML_PATH_ORIGIN_NEW_PAGES_PER_MINUTE = 'greenlight/origin/new_pages_per_minute';
@@ -75,6 +77,7 @@ class Config
     public const DEFAULT_COPY_LIFETIME_HOURS = 168;
     public const MAX_COPY_LIFETIME_HOURS = 87600;
     public const DEFAULT_VARNISH_MAX_COPY_AGE_HOURS = 20;
+    public const DEFAULT_PRICE_SNAPSHOT_MAX_ROWS = 500000;
     public const DEFAULT_RUM_SAMPLE = 100;
     public const DEFAULT_HOLDOUT_PERCENT = 10;
     public const MAX_HOLDOUT_PERCENT = 50;
@@ -111,7 +114,7 @@ class Config
     /**
      * Module version reported to the service (keep in sync with composer.json).
      */
-    public const MODULE_VERSION = '0.9.3';
+    public const MODULE_VERSION = '0.9.4';
 
     /**
      * @param ScopeConfigInterface $scopeConfig
@@ -410,6 +413,24 @@ class Config
         }
 
         return min(self::MAX_COPY_LIFETIME_HOURS, (int)$value) * 3600;
+    }
+
+    /**
+     * 0.9.4: most rows of the price index (and of the catalog rule prices of today) that a full price or catalog rule
+     * reindex compares before and after (PriceSnapshot), so that only the pages of products whose price changed go
+     * stale. A larger catalog gets the behaviour of before: every page with a product or category tag goes stale.
+     * Default 500 000; 0 = never compare. No admin field (config:set).
+     *
+     * @return int
+     */
+    public function getPriceSnapshotMaxRows(): int
+    {
+        $value = $this->scopeConfig->getValue(self::XML_PATH_ORIGIN_PRICE_SNAPSHOT_MAX_ROWS);
+        if ($value === null || trim((string)$value) === '' || !is_numeric($value) || (int)$value < 0) {
+            return self::DEFAULT_PRICE_SNAPSHOT_MAX_ROWS;
+        }
+
+        return (int)$value;
     }
 
     /**

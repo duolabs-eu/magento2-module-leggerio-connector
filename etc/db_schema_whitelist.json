@@ -21,7 +21,8 @@
             "config_fingerprint": true,
             "csp_hash": true,
             "warm_misses": true,
-            "norm_hash": true
+            "norm_hash": true,
+            "warm_first": true
         },
         "index": {
             "GREENLIGHT_PAGE_STATE_UPDATED_AT": true,

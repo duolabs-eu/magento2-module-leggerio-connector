@@ -20,6 +20,45 @@
         0.9.3: Magento\PageCache\Model\Cache\Type::clean() dispatches adminhtml_cache_refresh_type without a type for a
         clean by tags too (built-in page cache, one product saved): that is not a full flush (CacheTypeCleanPlugin).
     -->
+    <!--
+        0.9.4: a full price / catalog rule reindex makes stale only the pages of products whose price changed
+        (PriceReindexScope). sortOrder -100: encloses Magento's cache_cleaner_after_reindex (ActionInterface, 0).
+    -->
+    <type name="Magento\Catalog\Model\Indexer\Product\Price">
+        <plugin name="greenlight_price_reindex" type="DuoLabs\LeggerioConnector\Plugin\Indexer\PriceReindexPlugin"
+                sortOrder="-100"/>
+    </type>
+    <!--
+        0.9.4: under cron the CacheContext is flushed after all indexers ran: which generic tags came from a price
+        reindex is recorded at registration (never changed) and ignored by the module at that flush.
+    -->
+    <type name="Magento\Framework\Indexer\CacheContext">
+        <plugin name="greenlight_price_reindex_tags" type="DuoLabs\LeggerioConnector\Plugin\Indexer\CacheContextPlugin"
+                sortOrder="-100"/>
+    </type>
+    <type name="Magento\Indexer\Model\Indexer\DeferredCacheCleaner">
+        <plugin name="greenlight_price_reindex_flush" type="DuoLabs\LeggerioConnector\Plugin\Indexer\DeferredFlushPlugin"/>
+    </type>
+    <type name="Magento\CatalogRule\Model\Indexer\AbstractIndexer">
+        <plugin name="greenlight_price_reindex" type="DuoLabs\LeggerioConnector\Plugin\Indexer\PriceReindexPlugin"
+                sortOrder="-100"/>
+    </type>
+    <!--
+        0.9.4: the night's chain also rebuilds the search index in full (catalogsearch_fulltext depends on the price
+        index), and Magento then registers cat_c_<id> of every category: why it was invalidated is recorded across
+        processes (SearchReindexFlag), and when only prices asked for it the module replaces those tags by the product
+        lists of the changed products' categories (PriceReindexScope::searchRun()).
+    -->
+    <type name="Magento\Indexer\Model\Indexer\DependencyDecorator">
+        <plugin name="greenlight_search_reindex_chain"
+                type="DuoLabs\LeggerioConnector\Plugin\Indexer\DependencyInvalidatePlugin"/>
+    </type>
+    <type name="Magento\Indexer\Model\Indexer\State">
+        <plugin name="greenlight_search_reindex_state" type="DuoLabs\LeggerioConnector\Plugin\Indexer\IndexerStatePlugin"/>
+    </type>
+    <type name="Magento\Indexer\Model\Indexer">
+        <plugin name="greenlight_search_reindex" type="DuoLabs\LeggerioConnector\Plugin\Indexer\SearchReindexPlugin"/>
+    </type>
     <type name="Magento\PageCache\Model\Cache\Type">
         <plugin name="greenlight_tag_clean" type="DuoLabs\LeggerioConnector\Plugin\PageCache\CacheTypeCleanPlugin"/>
     </type>

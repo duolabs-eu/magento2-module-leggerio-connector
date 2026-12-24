@@ -43,6 +43,9 @@
             comment="Warm-ups in a Row Without Feedback"/>
         <column xsi:type="char" name="norm_hash" nullable="true" length="64"
             comment="SHA-256 of the submitted HTML without form keys and random ids (HtmlNormalizer, 0.9.0)"/>
+        <!-- 0.9.4: warmed before other pages (a product whose price a reindex changed); reset by a submission. -->
+        <column xsi:type="smallint" name="warm_first" unsigned="true" nullable="false" identity="false" default="0"
+            comment="Warmed Before Other Pages (Price Changed by a Reindex)"/>
         <constraint xsi:type="primary" referenceId="PRIMARY">
             <column name="ref"/>
         </constraint>
