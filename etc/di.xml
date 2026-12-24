@@ -16,6 +16,13 @@
             sortOrder="-900"/>
     </type>
     <type name="DuoLabs\LeggerioConnector\Model\CopyLink" shared="true"/>
+    <!--
+        0.9.3: Magento\PageCache\Model\Cache\Type::clean() dispatches adminhtml_cache_refresh_type without a type for a
+        clean by tags too (built-in page cache, one product saved): that is not a full flush (CacheTypeCleanPlugin).
+    -->
+    <type name="Magento\PageCache\Model\Cache\Type">
+        <plugin name="greenlight_tag_clean" type="DuoLabs\LeggerioConnector\Plugin\PageCache\CacheTypeCleanPlugin"/>
+    </type>
     <preference for="DuoLabs\LeggerioConnector\Model\StaticFileTimes"
         type="DuoLabs\LeggerioConnector\Model\InodeChangeTime"/>
     <type name="Magento\Framework\Console\CommandListInterface">

@@ -8,7 +8,7 @@
         }
     ],
     "license": "proprietary",
-    "version": "0.9.2",
+    "version": "0.9.3",
     "conflict": {
         "leggerio/module-connector": "*",
         "perfex/module-connector": "*",
